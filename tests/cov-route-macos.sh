@@ -113,4 +113,19 @@ check "supervise: без ротации при живом туннеле" "0" "$
 check "supervise: смерть xray → выход rc" "1" "$rc"
 check_true "supervise: сообщение о смерти xray" grep -q "завершился" <<<"$out"
 
+echo "=== [13] _active_get: UTF-8-метка под ru_RU (регресс: cut падал) ==="
+printf 'ACTIVE_LABEL=%s\nACTIVE_HOST=h.example\n' "🇮🇹 IT | 1.2.3.4 | SS" > "$ACTIVE_FILE"
+check "метка с эмодзи читается целиком" "🇮🇹 IT | 1.2.3.4 | SS" "$(_active_get ACTIVE_LABEL)"
+check "хост читается" "h.example" "$(_active_get ACTIVE_HOST)"
+check "нет значения -> пусто" "" "$(_active_get NOPE)"
+rm -f "$ACTIVE_FILE"
+
+echo "=== [14] activate_current пишет метку без %q ==="
+( ACTIVE_LABEL='🇮🇹 IT | x'; ACTIVE_HOST=h.example; ACTIVE_PORT=443; ACTIVE_EXIT_IP=1.2.3.4
+  XRAY_PID=1; ROUTES_APPLIED=0; setup_routes() { :; }; reset_opencode_conns() { :; }
+  _spawn() { :; }; activate_current >/dev/null 2>&1 )
+check "в active.env нет %q-эскейпа" "0" "$(grep -c "ACTIVE_LABEL=\$'" "$ACTIVE_FILE" || true)"
+check "метка в active.env как есть" 1 "$(grep -c 'ACTIVE_LABEL=🇮🇹 IT | x' "$ACTIVE_FILE")"
+rm -f "$ACTIVE_FILE"
+
 finish

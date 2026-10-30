@@ -38,7 +38,7 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.5.7"
+OCVPN_VERSION="1.5.8"
 # Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
@@ -243,7 +243,8 @@ _kill_matching9() {
 # Значение поля из active.env без source: state-файл не должен исполняться
 # (под root это потенциальный vector и просто хрупко при спецсимволах).
 _active_get() {
-    grep -E "^$1=" "$ACTIVE_FILE" 2>/dev/null | head -n1 | cut -d= -f2-
+    [[ -f "$ACTIVE_FILE" ]] || return 0
+    sed -n "s/^$1=//p" "$ACTIVE_FILE" 2>/dev/null | head -n1
 }
 
 # Полная остановка: держатели, xray, вотчдоги + файлы состояния.
@@ -1919,7 +1920,7 @@ activate_current() {
         echo "XRAY_PID=$XRAY_PID"
         echo "ACTIVE_HOST=$ACTIVE_HOST"
         echo "ACTIVE_PORT=$ACTIVE_PORT"
-        printf 'ACTIVE_LABEL=%q\n' "$ACTIVE_LABEL"
+        printf 'ACTIVE_LABEL=%s\n' "$(printf '%s' "$ACTIVE_LABEL" | tr '\t\n' '  ')"
         echo "ACTIVE_EXIT_IP=$ACTIVE_EXIT_IP"
         echo "STARTED=$(date +%s)"
     } > "$tmp"
