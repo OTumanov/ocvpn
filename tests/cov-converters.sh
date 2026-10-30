@@ -262,7 +262,8 @@ is_supported_key 'hysteria2://u@h:443#x' 2>/dev/null; check "unsupported hysteri
 is_supported_key 'garbage' 2>/dev/null; check "unsupported мусор" "1" "$?"
 is_supported_key '' 2>/dev/null; check "unsupported пусто" "1" "$?"
 
-echo "=== [15] emit_xray_config: каркас ==="
+echo "=== [15] emit_xray_config: каркас (Linux) ==="
+SAVE_OS="$OCVPN_OS"; OCVPN_OS="Linux"
 emit_xray_config '{ "tag": "proxy", "protocol": "vless" }' "$(mk emit)"
 check_true "emit JSON валиден" valid_json emit
 check "emit loglevel" "warning" "$(jp emit "d['log']['loglevel']")"
@@ -284,9 +285,11 @@ check "emit outbounds tags" "proxy,direct" "$(jp emit "','.join(o['tag'] for o i
 check "emit direct protocol" "freedom" "$(jp emit "d['outbounds'][1]['protocol']")"
 check "emit proxy protocol" "vless" "$(jp emit "d['outbounds'][0]['protocol']")"
 check "emit routing strategy" "AsIs" "$(jp emit "d['routing']['domainStrategy']")"
-check "emit routing direct tag" "direct" "$(jp emit "d['routing']['rules'][0]['outboundTag']")"
-check "emit routing ip содержит 10/8" "1" "$(jp emit "1 if '10.0.0.0/8' in d['routing']['rules'][0]['ip'] else 0")"
-check "emit routing ip содержит 192.168" "1" "$(jp emit "1 if '192.168.0.0/16' in d['routing']['rules'][0]['ip'] else 0")"
+check "emit routing: transparent → proxy первым" "proxy" "$(jp emit "d['routing']['rules'][0]['outboundTag']")"
+check "emit routing: inboundTag transparent" "transparent" "$(jp emit "','.join(d['routing']['rules'][0]['inboundTag'])")"
+check "emit routing direct tag" "direct" "$(jp emit "d['routing']['rules'][1]['outboundTag']")"
+check "emit routing ip содержит 10/8" "1" "$(jp emit "1 if '10.0.0.0/8' in d['routing']['rules'][1]['ip'] else 0")"
+check "emit routing ip содержит 192.168" "1" "$(jp emit "1 if '192.168.0.0/16' in d['routing']['rules'][1]['ip'] else 0")"
 check "emit proxy_json встроен" "yes" "$(jp emit "'yes' if d['outbounds'][0]['tag']=='proxy' else 'no'")"
 
 echo "=== [16] emit_xray_config: порты из переменных ==="
@@ -297,6 +300,18 @@ check "emit socks port из переменной" "19080" "$(jp emit_ports "d['i
 check "emit http port из переменной" "19081" "$(jp emit_ports "d['inbounds'][1]['port']")"
 check "emit redirect port из переменной" "19082" "$(jp emit_ports "d['inbounds'][2]['port']")"
 SOCKS_PORT=$S_SOCKS; HTTP_PORT=$S_HTTP; REDIRECT_PORT=$S_REDIR
+
+echo "=== [16b] emit_xray_config: macOS-ветка (127.0.0.1:443, без followRedirect) ==="
+OCVPN_OS="Darwin"
+emit_xray_config '{ "tag": "proxy" }' "$(mk emit_mac)"
+check_true "emit_mac JSON валиден" valid_json emit_mac
+check "mac transparent port" "443" "$(jp emit_mac "d['inbounds'][2]['port']")"
+check "mac transparent listen" "127.0.0.1" "$(jp emit_mac "d['inbounds'][2]['listen']")"
+check "mac без followRedirect" "0" "$(jp emit_mac "1 if 'followRedirect' in d['inbounds'][2]['settings'] else 0")"
+check "mac без address (иначе sniffing не работает)" "0" "$(jp emit_mac "1 if 'address' in d['inbounds'][2]['settings'] else 0")"
+check "mac network tcp" "tcp" "$(jp emit_mac "d['inbounds'][2]['settings']['network']")"
+check "mac sniffing включён" "True" "$(jp emit_mac "d['inbounds'][2]['sniffing']['enabled']")"
+OCVPN_OS="$SAVE_OS"
 
 echo "=== [17] url_host_port ==="
 check "hp vless" "h 443" "$(url_host_port 'vless://u@h:443?x=1#y')"

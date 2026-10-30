@@ -185,14 +185,17 @@ unset OCVPN_OWNER
 echo "=== [12] setup_routes: пустой DNS -> rc 1 (не exit) ==="
 SAVE_RESOLVE="$(declare -f resolve_domains)"
 SAVE_HOSTS="$(declare -f hosts_setup)"
+SAVE_EXPANDED="$(declare -f expanded_domains)"
 resolve_domains() { :; }
 hosts_setup() { :; }
+expanded_domains() { :; }
 OCVPN_OS=Darwin setup_routes_darwin >/dev/null 2>&1
-check "setup_routes_darwin без IP -> 1" "1" "$?"
+check "setup_routes_darwin без доменов -> 1" "1" "$?"
 OCVPN_OS=Linux setup_routes_linux >/dev/null 2>&1
 check "setup_routes_linux без IP -> 1" "1" "$?"
 eval "$SAVE_RESOLVE"
 eval "$SAVE_HOSTS"
+eval "$SAVE_EXPANDED"
 
 # ===========================================================================
 echo "=== [13] --user-home прокидывается в пути ==="
@@ -235,9 +238,12 @@ eval "$SAVE_RESET"
 
 # ===========================================================================
 echo "=== [16] reset_opencode_conns: root-ветка ==="
-_out="$( id() { echo 0; }; OCVPN_RESET_IPS=$'1.2.3.4\n5.6.7.8' reset_opencode_conns 2>&1 )"
-check "reset_opencode_conns root: сброшено 2 IP" "1" \
+_out="$( id() { echo 0; }; OCVPN_OS=Linux OCVPN_RESET_IPS=$'1.2.3.4\n5.6.7.8' reset_opencode_conns 2>&1 )"
+check "reset_opencode_conns Linux root: сброшено 2 IP" "1" \
     "$(printf '%s' "$_out" | grep -c 'сброшены активные соединения opencode (2)')"
+_out="$( id() { echo 0; }; OCVPN_OS=Darwin OCVPN_RESET_IPS=$'1.2.3.4' reset_opencode_conns 2>&1 )"
+check "reset_opencode_conns macOS: без рвания соединений, с подсказкой" "1" \
+    "$(printf '%s' "$_out" | grep -c 'уже открытые в opencode')"
 
 # ===========================================================================
 echo "=== [17] HOME по умолчанию / Linux-ветка _default_home ==="

@@ -304,62 +304,37 @@ check "setup_routes_linux нет IP -> exit 1" "1" "$rc"
 check_true "нет IP: цепь откатывается" bash -c "grep -q -- '-X OPENCODE_VPN' '$IPT_CALLS'"
 eval "$SAVE_HOSTS_SETUP"; eval "$SAVE_HOSTS_CLEANUP"; eval "$SAVE_RESOLVE_DOMAINS"
 
-echo "=== [7] маршруты macOS (pf) ==="
+echo "=== [7] маршруты macOS: hosts → 127.0.0.1 (без pf) ==="
 PF_CALLS="$WORK/pfcalls"; : > "$PF_CALLS"
 pfctl() { printf 'pfctl %s\n' "$*" >> "$PF_CALLS"; return 0; }
-hosts_setup() { printf 'hosts_setup\n' >> "$PF_CALLS"; }
 hosts_cleanup() { printf 'hosts_cleanup\n' >> "$PF_CALLS"; }
-resolve_domains() { printf '2.2.2.2\n1.1.1.1\n2.2.2.2\n'; }
+SAVE_EXPANDED="$(declare -f expanded_domains)"
+expanded_domains() { printf 'a.example\nb.example\n'; }
 OCVPN_OS="Darwin"
-content="$(pf_anchor_content)"
-check "pf table одной строкой" "table <ocvpn_targets> persist { 1.1.1.1, 2.2.2.2 }" \
-    "$(printf '%s\n' "$content" | sed -n 1p)"
-check "pf rdr на REDIRECT_PORT" "1" \
-    "$(printf '%s\n' "$content" | grep -c "rdr pass on lo0 proto tcp from any to <ocvpn_targets> port 443 -> 127.0.0.1 port $REDIRECT_PORT")"
-check "pf route-to" "1" "$(printf '%s\n' "$content" | grep -c 'route-to (lo0 127.0.0.1)')"
 
-printf 'scrub-anchor "x"\nrdr-anchor "a" 1\nanchor "b"\n' > "$PF_CONF"
-pf_ensure_refs
-pf_ensure_refs
-check "pf refs идемпотентны" "3" "$(grep -c -- "$PF_MARK" "$PF_CONF")"
-check "pf rdr-anchor до anchor" "1" \
-    "$(awk '/rdr-anchor .*com.otumanov.ocvpn/{r=NR} /^anchor .*com.otumanov.ocvpn/{a=NR} END{print (r>0 && a>0 && r<a)?1:0}' "$PF_CONF")"
-check_true "pf бэкап создан" test -f "${PF_CONF}.ocvpn-bak"
-pf_remove_refs
-check "pf_remove_refs" "0" "$(grep -c -- "$PF_MARK" "$PF_CONF" || true)"
-rm -f "$PF_CONF"
-pf_remove_refs >/dev/null 2>&1; rc=$?
-check "pf_remove_refs нет файла rc" "0" "$rc"
-: > "$PF_CONF"
-pf_ensure_refs
-check "pf_ensure_refs пустой conf" "3" "$(grep -c -- "$PF_MARK" "$PF_CONF")"
-
-: > "$PF_CONF"; : > "$PF_CALLS"; : > "$PF_ANCHOR_FILE"
+: > "$HOSTS_FILE"; : > "$PF_CONF"
 ( setup_routes_darwin >/dev/null 2>&1 ); rc=$?
 check "setup_routes_darwin rc" "0" "$rc"
-check_true "pf anchor file создан" test -s "$PF_ANCHOR_FILE"
-check "setup pf refs" "3" "$(grep -c -- "$PF_MARK" "$PF_CONF")"
-check "setup hosts_setup" "1" "$(grep -c '^hosts_setup$' "$PF_CALLS")"
-check_true "pfctl -e вызван" grep -q -- '-e' "$PF_CALLS"
-check_true "pfctl -f вызван" grep -q -- "-f $PF_CONF" "$PF_CALLS"
+check "hosts: два пина на 127.0.0.1" "2" "$(grep -c '^127\.0\.0\.1 .*opencode-vpn$' "$HOSTS_FILE")"
+check "без pf: pfctl не вызывался" "0" "$(grep -c '^pfctl' "$PF_CALLS")"
 
-pfctl() { printf 'pfctl %s\n' "$*" >> "$PF_CALLS"; [[ "${1:-}" == "-f" ]] && return 1; return 0; }
-: > "$PF_CONF"
-( setup_routes_darwin >/dev/null 2>&1 ); rc=$?
-check "setup_routes_darwin pfctl -f fail -> exit 1" "1" "$rc"
-pfctl() { printf 'pfctl %s\n' "$*" >> "$PF_CALLS"; return 0; }
-( resolve_domains() { :; }; setup_routes_darwin >/dev/null 2>&1 ); rc=$?
-check "setup_routes_darwin нет IP -> exit 1" "1" "$rc"
+# миграция с версий <=1.5.6: старые pf-refs снимаются и pf перезагружается
+printf 'rdr-anchor "com.otumanov.ocvpn" # ocvpn anchor\n' > "$PF_CONF"
+: > "$PF_CALLS"
+( setup_routes_darwin >/dev/null 2>&1 ) >/dev/null
+check "миграция: refs сняты" "0" "$(grep -c -- "$PF_MARK" "$PF_CONF" || true)"
+check_true "миграция: pfctl -f" grep -q -- "-f $PF_CONF" "$PF_CALLS"
 
-: > "$PF_CALLS"; : > "$PF_CONF"; : > "$PF_ANCHOR_FILE"
+( expanded_domains() { :; }; setup_routes_darwin >/dev/null 2>&1 ); rc=$?
+check "setup_routes_darwin нет доменов -> 1" "1" "$rc"
+
 printf 'anchor "com.otumanov.ocvpn" # ocvpn anchor\n' > "$PF_CONF"
+: > "$PF_CALLS"
 ( cleanup_routes_darwin >/dev/null 2>&1 ); rc=$?
 check "cleanup_routes_darwin rc" "0" "$rc"
-check "cleanup удалил anchor file" "0" "$([[ -f "$PF_ANCHOR_FILE" ]] && echo 1 || echo 0)"
 check "cleanup удалил refs" "0" "$(grep -c -- "$PF_MARK" "$PF_CONF" || true)"
 check "cleanup hosts_cleanup" "1" "$(grep -c '^hosts_cleanup$' "$PF_CALLS")"
-check_true "cleanup pfctl -f" grep -q -- "-f $PF_CONF" "$PF_CALLS"
-eval "$SAVE_HOSTS_SETUP"; eval "$SAVE_HOSTS_CLEANUP"; eval "$SAVE_RESOLVE_DOMAINS"
+eval "$SAVE_HOSTS_SETUP"; eval "$SAVE_HOSTS_CLEANUP"; eval "$SAVE_RESOLVE_DOMAINS"; eval "$SAVE_EXPANDED"
 OCVPN_OS="Linux"
 
 echo "=== [8] диспетчеры setup_routes / cleanup_routes ==="

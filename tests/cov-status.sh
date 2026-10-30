@@ -250,32 +250,16 @@ _km_empty_real "$WORK/km_empty.log"
 check "kill_matching пустой pid пропущен" "0" "$(grep -c '^\[\]$' "$WORK/km_empty.log")"
 check "kill_matching непустой pid убит" "1" "$(grep -c '^\[44444\]$' "$WORK/km_empty.log")"
 
-echo "=== [S-h] pf_ensure_refs ==="
-# уже есть маркер -> no-op rc 0
-printf 'rdr-anchor "x" %s\n' "$PF_MARK" > "$PF_CONF"
-before="$(cat "$PF_CONF")"
-pf_ensure_refs; rc=$?
-check "already refs rc" "0" "$rc"
-check "already refs unchanged" "$before" "$(cat "$PF_CONF")"
-
-# нет ни rdr-anchor, ни anchor -> вставляем 3 строки
-printf 'scrub-anchor "x"\n' > "$PF_CONF"
-rm -f "${PF_CONF}.ocvpn-bak"
-pf_ensure_refs; rc=$?
-check "empty conf rc" "0" "$rc"
-check "empty conf 3 marks" "3" "$(grep -c -- "$PF_MARK" "$PF_CONF")"
-check_true "backup создан" test -f "${PF_CONF}.ocvpn-bak"
-
-# есть rdr-anchor без filter anchor -> наш rdr-anchor сразу после него, anchor в конце
-printf 'rdr-anchor "a"\nother\n' > "$PF_CONF"
-pf_ensure_refs
-check "rdr до anchor" "1" \
-    "$(awk '/rdr-anchor .*com.otumanov.ocvpn/{r=NR} /^anchor .*com.otumanov.ocvpn/{a=NR} END{print (r>0 && a>0 && r<a)?1:0}' "$PF_CONF")"
-check "refs count после вставки" "3" "$(grep -c -- "$PF_MARK" "$PF_CONF")"
-
-# идемпотентность
-pf_ensure_refs
-check "идемпотентно 3 marks" "3" "$(grep -c -- "$PF_MARK" "$PF_CONF")"
+echo "=== [S-h] pf_remove_refs (снятие наследия <=1.5.6) ==="
+printf 'rdr-anchor "x" %s\nanchor "y" %s\npass all\n' "$PF_MARK" "$PF_MARK" > "$PF_CONF"
+pf_remove_refs; rc=$?
+check "remove rc" "0" "$rc"
+check "маркеры сняты" "0" "$(grep -c -- "$PF_MARK" "$PF_CONF" || true)"
+check "чужие строки остались" "1" "$(grep -c '^pass all$' "$PF_CONF")"
+rm -f "$PF_CONF"
+pf_remove_refs >/dev/null 2>&1
+check "нет файла rc" "0" "$?"
+check_true "файл не создан" test ! -f "$PF_CONF"
 
 echo "=== [S-i] stop_all ==="
 exec -a 'fake-xray run -c /tmp/opencode-vpn/STOP/config.json' /bin/sleep 30 & SP=$!
@@ -332,7 +316,7 @@ check_true "st1 version"   grep -q "ocvpn $OCVPN_VERSION" <<<"$out"
 check_true "st1 xray жив"  grep -q "xray: запущен (3 проц.)" <<<"$out"
 check_true "st1 label"     grep -q "ключ: Node-7 (h7.example:8443)" <<<"$out"
 check_true "st1 routes"    grep -q "маршруты (iptables $IPTABLES_CHAIN): есть" <<<"$out"
-check_true "st1 hosts"     grep -q "IPv4-записи есть" <<<"$out"
+check_true "st1 hosts"     grep -q "записей ocvpn — " <<<"$out"
 check_true "st1 exit IP"   grep -q "exit IP: 5.6.7.8" <<<"$out"
 check_true "st1 карантин"  grep -q "карантин: 1 записей" <<<"$out"
 check_true "st1 вотчдог"   grep -q "вотчдог: запущен (pid $$)" <<<"$out"
@@ -351,7 +335,7 @@ out="$(
 check_true "st2 xray мёртв" grep -q "xray: НЕ запущен" <<<"$out"
 check_true "st2 нет ключа"  grep -q "ключ: нет активного" <<<"$out"
 check_true "st2 routes нет" grep -q "маршруты (iptables $IPTABLES_CHAIN): нет" <<<"$out"
-check_true "st2 hosts нет"  grep -q "IPv4-записей нет" <<<"$out"
+check_true "st2 hosts нет"  grep -q "записей ocvpn нет" <<<"$out"
 check_true "st2 exit IP недоступен" grep -q "exit IP: недоступен" <<<"$out"
 check_true "st2 вотчдог выкл" grep -q "вотчдог: выключен" <<<"$out"
 check "st2 rc" "1" "$rc"
@@ -362,13 +346,14 @@ out="$( pgrep() { return 1; }; do_status 2>&1 )"
 check_true "st3 label-заглушки" grep -qF "ключ: ? (?:?)" <<<"$out"
 rm -f "$ACTIVE_FILE"
 
-# (4) macOS: маршруты pf (pfctl) и fallback по файлу якоря
-out="$( OCVPN_OS=Darwin; pgrep() { return 1; }; pfctl() { echo 'rdr pass on lo0 proto tcp to <ocvpn_targets>'; }; do_status 2>&1 )"
-check_true "st4 mac pf есть" grep -q "маршруты (pf $PF_ANCHOR): есть" <<<"$out"
-: > "$PF_ANCHOR_FILE"; printf 'x ocvpn_targets\n' > "$PF_ANCHOR_FILE"
-out="$( OCVPN_OS=Darwin; pgrep() { return 1; }; pfctl() { :; }; do_status 2>&1 )"
-check_true "st4 mac anchor file fallback" grep -q "маршруты (pf $PF_ANCHOR): есть" <<<"$out"
-rm -f "$PF_ANCHOR_FILE"
+# (4) macOS: маршруты = записи /etc/hosts на 127.0.0.1
+printf '127.0.0.1 x.example %s\n' "$HOSTS_MARK" > "$HOSTS_FILE"
+out="$( OCVPN_OS=Darwin; pgrep() { return 1; }; do_status 2>&1 )"
+check_true "st4 mac hosts есть" grep -q "маршруты (hosts → 127.0.0.1): есть" <<<"$out"
+check_true "st4 mac порт 443" grep -q "порт 443:" <<<"$out"
+: > "$HOSTS_FILE"
+out="$( OCVPN_OS=Darwin; pgrep() { return 1; }; do_status 2>&1 )"
+check_true "st4 mac hosts нет" grep -q "маршруты (hosts → 127.0.0.1): нет" <<<"$out"
 
 echo "=== [S-l] do_restart ==="
 # (1) успех: фоновый _spawn пишет свежий active.env, процесс жив

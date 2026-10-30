@@ -185,31 +185,23 @@ check "hosts_setup идемпотентен" 1 "$(grep -c 'stub.example' "$HOSTS
 hosts_cleanup >/dev/null 2>&1
 check "hosts_cleanup убрал" 0 "$(grep -c 'opencode-vpn' "$HOSTS_FILE" || true)"
 
-echo "=== [F] pf: anchor/refs/remove/dispatch ==="
-resolve_domains() { printf '1.1.1.1\n2.2.2.2\n'; }
-pf_anchor_content > "$PF_ANCHOR_FILE"
-check "pf table одна строка" 1 "$(grep -c 'table <ocvpn_targets> persist { 1.1.1.1, 2.2.2.2 }' "$PF_ANCHOR_FILE")"
-check "pf rdr" 1 "$(grep -c 'rdr pass on lo0' "$PF_ANCHOR_FILE")"
-check "pf route-to" 1 "$(grep -c 'route-to' "$PF_ANCHOR_FILE")"
-pf_ensure_refs
-pf_ensure_refs
-check "pf refs идемпотентны" 3 "$(grep -c -- "$PF_MARK" "$PF_CONF")"
-check "pf rdr-anchor до anchor" 1 "$(awk '/rdr-anchor .*ocvpn/{r=NR} /^anchor .*ocvpn/{a=NR} END{print (r<a)?1:0}' "$PF_CONF")"
-pf_remove_refs
-check "pf remove" 0 "$(grep -c -- "$PF_MARK" "$PF_CONF" || true)"
-
-pfctl() { return 0; }
-hosts_setup() { :; }
-hosts_cleanup() { :; }
+echo "=== [F] macOS: hosts → 127.0.0.1, миграция со старого pf ==="
+SAVE_EXPANDED="$(declare -f expanded_domains)"
+expanded_domains() { printf 'x.example\ny.example\n'; }
+: > "$HOSTS_FILE"; : > "$PF_CONF"
 setup_routes_darwin >/dev/null 2>&1
 check "setup_routes_darwin ok" 0 $?
-cleanup_routes_darwin >/dev/null 2>&1
-check "cleanup_routes_darwin ok" 0 $?
-pfctl() { [[ "$1" == "-f" ]] && return 1; return 0; }
-( setup_routes_darwin >/dev/null 2>&1 ); check "setup_routes_darwin pfctl-fail" 1 $?
+check "hosts пины" 2 "$(grep -c '^127\.0\.0\.1 .*opencode-vpn$' "$HOSTS_FILE")"
+printf 'rdr-anchor "com.otumanov.ocvpn" %s\n' "$PF_MARK" > "$PF_CONF"
+setup_routes_darwin >/dev/null 2>&1
+check "миграция: refs сняты" 0 "$(grep -c -- "$PF_MARK" "$PF_CONF" || true)"
+( expanded_domains() { :; }; setup_routes_darwin >/dev/null 2>&1 )
+check "нет доменов -> 1" 1 $?
+eval "$SAVE_EXPANDED"
+
 pfctl() { return 0; }
-check "dispatch darwin setup" "D" "$(OCVPN_OS=Darwin; setup_routes_darwin() { echo D; }; setup_routes)"
-check "dispatch darwin cleanup" "C" "$(OCVPN_OS=Darwin; cleanup_routes_darwin() { echo C; }; cleanup_routes)"
+setup_routes_darwin >/dev/null 2>&1
+check "setup_routes_darwin ok (пусто)" 0 $?
 
 echo "=== [G] linux routes ==="
 check "dispatch linux setup" "L" "$(OCVPN_OS=Linux; setup_routes_linux() { echo L; }; setup_routes)"
@@ -614,9 +606,9 @@ subs_case пусто 2 --subs
 STATUS_OUT="$(
   OCVPN_OS=Darwin
   pgrep() { echo 123; }
-  ss() { printf 'LISTEN 0 0 127.0.0.1:10808 \nLISTEN 0 0 127.0.0.1:10809 \nLISTEN 0 0 127.0.0.1:12345 \n'; }
+  ss() { printf 'LISTEN 0 0 127.0.0.1:10808 \nLISTEN 0 0 127.0.0.1:10809 \nLISTEN 0 0 127.0.0.1:443 \n'; }
   command() { [[ "$1" == "-v" && "$2" == "ss" ]] && return 0; builtin command "$@"; }
-  pfctl() { echo "rdr pass on lo0 ... ocvpn_targets"; }
+  printf '127.0.0.1 x.example # opencode-vpn\n' > "$HOSTS_FILE"
   curl() { echo 8.8.8.8; }
   printf 'HOLDER_PID=1\nACTIVE_LABEL=L\nACTIVE_HOST=1.1.1.1\nACTIVE_PORT=443\n' > "$ACTIVE_FILE"
   echo $$ > "$WATCH_PIDFILE"
@@ -624,7 +616,7 @@ STATUS_OUT="$(
 )"
 check "do_status xray" "1" "$(echo "$STATUS_OUT" | grep -c 'xray: запущен')"
 check "do_status порт" "1" "$(echo "$STATUS_OUT" | grep -c 'порт 10808: слушается')"
-check "do_status маршруты" "1" "$(echo "$STATUS_OUT" | grep -c 'маршруты (pf .*): есть')"
+check "do_status маршруты" "1" "$(echo "$STATUS_OUT" | grep -c 'маршруты (hosts → 127.0.0.1): есть')"
 check "do_status вотчдог" "1" "$(echo "$STATUS_OUT" | grep -c 'вотчдог: запущен')"
 check "do_status exit IP" "1" "$(echo "$STATUS_OUT" | grep -c 'exit IP: 8.8.8.8')"
 rm -f "$WATCH_PIDFILE"

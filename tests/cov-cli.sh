@@ -144,7 +144,7 @@ printf 'h\t443\t1.2.3.4\t9999999999\treason\n' > "$QUARANTINE_FILE"
 check_true "do_status версия" grep -q "ocvpn $OCVPN_VERSION" "$WORK/st1.out"
 check_true "do_status xray запущен" grep -q "xray: запущен (1 проц.)" "$WORK/st1.out"
 check_true "do_status ключ" grep -q "ключ: Node-1 (h.example:443)" "$WORK/st1.out"
-check_true "do_status hosts есть" grep -q "IPv4-записи есть" "$WORK/st1.out"
+check_true "do_status hosts есть" grep -q "записей ocvpn — " "$WORK/st1.out"
 check_true "do_status карантин" grep -q "карантин: 1 записей" "$WORK/st1.out"
 check_true "do_status вотчдог запущен" grep -q "вотчдог: запущен" "$WORK/st1.out"
 
@@ -154,7 +154,7 @@ grep -v 'opencode-vpn' "$HOSTS_FILE" > "$WORK/h.nomark" 2>/dev/null && mv "$WORK
 ( pgrep() { return 1; }; OCVPN_OS=Linux do_status ) > "$WORK/st2.out" 2>&1
 check_true "do_status xray НЕ запущен" grep -q "xray: НЕ запущен" "$WORK/st2.out"
 check_true "do_status нет ключа" grep -q "ключ: нет активного" "$WORK/st2.out"
-check_true "do_status hosts нет" grep -q "$HOSTS_FILE: IPv4-записей нет" "$WORK/st2.out"
+check_true "do_status hosts нет" grep -q "$HOSTS_FILE: записей ocvpn нет" "$WORK/st2.out"
 check_true "do_status вотчдог выключен" grep -q "вотчдог: выключен" "$WORK/st2.out"
 check_true "do_status маршруты нет" grep -q "маршруты (iptables $IPTABLES_CHAIN): нет" "$WORK/st2.out"
 check_true "do_status порт" grep -qE "порт $SOCKS_PORT: (слушается|закрыт)" "$WORK/st2.out"

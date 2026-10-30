@@ -38,8 +38,8 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.5.6"
-# Linux (iptables REDIRECT) или macOS (pf rdr). Определяем один раз.
+OCVPN_VERSION="1.5.7"
+# Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
 
@@ -97,10 +97,17 @@ TIMEOUT=5
 BATCH_SIZE=10
 MAX_TRIES=5
 PING_TIMEOUT=3
+# Проверка живости туннеля (иначе мёртвый узел выглядит как "подключено, но не работает").
+HEALTH_INTERVAL="${OCVPN_HEALTH_INTERVAL:-30}"
+HEALTH_TIMEOUT="${OCVPN_HEALTH_TIMEOUT:-10}"
+HEALTH_FAILS="${OCVPN_HEALTH_FAILS:-2}"
+# Поддомены для wildcard-записей "*.домен": предел на домен и срок жизни кэша.
+OCVPN_CT_MAX="${OCVPN_CT_MAX:-120}"
+OCVPN_CT_TTL="${OCVPN_CT_TTL:-86400}"
 XRAY_BIN=""
 TMPDIR_BASE="/tmp/opencode-vpn"
 IPTABLES_CHAIN="OPENCODE_VPN"
-# macOS (pf): якорь и маркер в /etc/pf.conf
+# macOS: константы pf оставлены только для снятия правил версий <=1.5.6.
 PF_ANCHOR="com.otumanov.ocvpn"
 PF_ANCHOR_FILE="/etc/pf.anchors/$PF_ANCHOR"
 PF_CONF="/etc/pf.conf"
@@ -113,11 +120,15 @@ OCVPN_LOG="${OCVPN_LOG:-/var/log/ocvpn.log}"
 USER_HOSTS_FILE="${OCVPN_USER_HOSTS_FILE:-${XDG_CONFIG_HOME:-${OCVPN_USER_HOME:-$HOME}/.config}/ocvpn/hosts}"
 OPENCODE_DOMAINS=(
     # --- Инфраструктура OpenCode (v1.18.30) ---
+    "*.opencode.ai"        # сайт + ВСЕ субдомены (api/models/app/console/dev/docs…) из CT
     "opencode.ai"          # console auth/device, /console/api/*, Zen (/zen/v1), Go (/zen/go/v1)
     "api.opencode.ai"      # GitHub App интеграция
     "models.opencode.ai"   # каталог моделей (models.json)
     "app.opencode.ai"      # upstream веб-UI сервера
     "opncd.ai"             # share-сервис
+    # --- Прочие хосты (сайт + субдомены) ---
+    "*.platform.experientiallabs.ai"  # platform.experientiallabs.ai + субдомены
+    "*.build.nvidia.com"              # build.nvidia.com + субдомены
     # --- Провайдеры моделей, которым нужен VPN ---
     "openrouter.ai"        # OpenRouter
     "www.openrouter.ai"    # OpenRouter (тот же API)
@@ -278,14 +289,99 @@ resolve_ipv4() {
     fi
 }
 
+# === Поддомены из CT-логов для записей вида "*.example.com" ===
+# Прямых DNS-запросов "*.example.com" не бывает, поэтому список поддоменов
+# берём из Certificate Transparency. Результат кэшируем на OCVPN_CT_TTL секунд:
+# иначе каждый старт ждал бы сеть. Источники: hackertarget (CSV name,ip) и
+# crt.sh (JSON). Оба недоступны — тихо возвращаем пусто (остаётся apex).
+_ct_cache_dir() {
+    printf '%s' "${XDG_CACHE_HOME:-${OCVPN_USER_HOME:-$HOME}/.cache}/ocvpn/ct"
+}
+
+_file_mtime() {
+    if is_macos; then stat -f '%m' "$1" 2>/dev/null || echo 0
+    else stat -c '%Y' "$1" 2>/dev/null || echo 0; fi
+}
+
+_ct_fetch_hackertarget() { # base -> hostnames
+    curl -fsSL --connect-timeout 8 --max-time 20 \
+        "https://api.hackertarget.com/hostsearch/?q=$1" 2>/dev/null \
+        | awk -F, -v base="$1" 'NF >= 2 { n = tolower($1)
+            if (n ~ ("\\." base "$")) print n }'
+}
+
+_ct_fetch_crtsh() { # base -> hostnames
+    local json
+    json="$(curl -fsSL --connect-timeout 8 --max-time 25 \
+        "https://crt.sh/?q=%25.$1&output=json" 2>/dev/null)" || return 0
+    [[ -n "$json" ]] || return 0
+    printf '%s' "$json" | python3 -c '
+import json, sys
+base = sys.argv[1].lower()
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    raise SystemExit
+for r in data:
+    for n in str(r.get("name_value", "")).split("\n"):
+        n = n.strip().lower().lstrip("*.")
+        if n.endswith("." + base) and " " not in n:
+            print(n)
+' "$1" 2>/dev/null
+}
+
+ct_subdomains() { # base -> поддомены (без apex), с файловым кэшем
+    local base="$1" dir file now mt age names
+    dir="$(_ct_cache_dir)"
+    file="$dir/$(printf '%s' "$base" | tr -c 'A-Za-z0-9._-' '_').txt"
+    if [[ -f "$file" ]]; then
+        now="$(date +%s)"; mt="$(_file_mtime "$file")"; age=$(( now - mt ))
+        if [[ "$mt" != "0" ]] && (( age >= 0 && age < OCVPN_CT_TTL )); then
+            cat "$file"; return 0
+        fi
+    fi
+    names="$(
+        { _ct_fetch_hackertarget "$base"; _ct_fetch_crtsh "$base"; } 2>/dev/null \
+            | awk 'NF && !seen[$0]++' | head -n "$OCVPN_CT_MAX"
+    )"
+    # Сеть/API не ответили — не кэшируем провал, чтобы в следующий раз попробовать снова.
+    [[ -z "$names" ]] && return 0
+    mkdir -p "$dir" 2>/dev/null || true
+    printf '%s\n' "$names" > "$file" 2>/dev/null || true
+    _chown_to_user "$dir"
+    printf '%s\n' "$names"
+}
+
+# Одна запись списка -> имена хостов. "*.example.com" = apex + поддомены из CT.
+expand_domain_entry() {
+    local d="$1" n
+    if [[ "$d" == '*.'* ]]; then
+        d="${d#\*.}"
+        printf '%s\n' "$d"
+        while IFS= read -r n; do
+            [[ -n "$n" && "$n" != "$d" ]] && printf '%s\n' "$n"
+        done < <(ct_subdomains "$d")
+    else
+        printf '%s\n' "$d"
+    fi
+}
+
+# Итоговый список доменов с раскрытыми wildcard-записями (без дублей).
+expanded_domains() {
+    local d
+    for d in "${OPENCODE_DOMAINS[@]}"; do
+        expand_domain_entry "$d"
+    done | awk 'NF && !seen[$0]++'
+}
+
 # === Resolve opencode endpoint IPs ===
 resolve_domains() {
-    local ips=()
-    for d in "${OPENCODE_DOMAINS[@]}"; do
+    local ips=() d
+    while IFS= read -r d; do
         while IFS= read -r ip; do
             ips+=("$ip")
         done < <(resolve_ipv4 "$d")
-    done
+    done < <(expanded_domains)
     # dedup (bash 3.2: "${arr[@]}" на пустом массиве под set -u падает)
     if [[ ${#ips[@]} -gt 0 ]]; then printf '%s\n' "${ips[@]}" | sort -u; fi
 }
@@ -308,8 +404,8 @@ cleanup_routes_linux() {
 # === Форсировать IPv4-резолв эндпоинтов через /etc/hosts (маркер opencode-vpn) ===
 HOSTS_MARK="# opencode-vpn"
 HOSTS_FILE="${OCVPN_HOSTS_FILE:-/etc/hosts}"
-hosts_setup() {
-    local tmp
+hosts_setup() { # режим: resolve (по умолчанию) | loopback
+    local mode="${1:-resolve}" tmp
     mkdir -p "$TMPDIR_BASE" 2>/dev/null || true
     tmp=$(mktemp "${TMPDIR_BASE}/hosts.XXXXXX")
     # убрать старый блок
@@ -318,17 +414,27 @@ hosts_setup() {
     local ip d
     # дедуп по строке через awk (ассоц. массивов нет в bash 3.2 из macOS)
     {
-        for d in "${OPENCODE_DOMAINS[@]}"; do
+        while IFS= read -r d; do
+            [[ -z "$d" ]] && continue
+            if [[ "$mode" == "loopback" ]]; then
+                # Мак: домен → локальный xray на 127.0.0.1:443 (без pf и без DNS).
+                printf '%-15s %s %s\n' "127.0.0.1" "$d" "$HOSTS_MARK"
+                continue
+            fi
             while IFS= read -r ip; do
                 [[ -z "$ip" ]] && continue
                 printf '%-15s %s %s\n' "$ip" "$d" "$HOSTS_MARK"
             done < <(resolve_ipv4 "$d")
-        done
+        done < <(expanded_domains)
     } | awk '!seen[$0]++' >> "$tmp"
     # записать только если есть добавленные строки с маркером
     if grep -q -- "$HOSTS_MARK" "$tmp"; then
         cp "$tmp" "$HOSTS_FILE"
-        log "Добавлены IPv4-записи opencode в /etc/hosts (для принудительной IPv4-маршрутизации)"
+        if [[ "$mode" == "loopback" ]]; then
+            log "Домены opencode → 127.0.0.1:443 в $HOSTS_FILE (VPN)"
+        else
+            log "Добавлены IPv4-записи opencode в /etc/hosts (для принудительной IPv4-маршрутизации)"
+        fi
     elif grep -q -- "$HOSTS_MARK" "$HOSTS_FILE" 2>/dev/null; then
         # ни один домен не отрезолвился — убираем устаревшие наши записи
         cp "$tmp" "$HOSTS_FILE"
@@ -401,85 +507,41 @@ setup_routes_linux() {
     log "Маршрутизация активна: $n IP/доменов opencode → через VPN"
 }
 
-# === macOS (pf): якорь с rdr локально-сгенерированных пакетов на lo0 ===
-# Локальный трафик на macOS проходит через lo0, поэтому rdr вешаем туда.
-# Приватные подсети исключать не нужно: rdr ловит только IP из таблицы целей.
-pf_anchor_content() {
-    # ВАЖНО: pf не принимает переносы строк внутри inline-таблицы —
-    # все адреса должны быть в одной строке через запятую.
-    local ip list=""
-    while IFS= read -r ip; do
-        [[ -z "$ip" ]] && continue
-        if [[ -z "$list" ]]; then list="$ip"; else list="$list, $ip"; fi
-    done < <(resolve_domains | sort -u)
-    echo "table <ocvpn_targets> persist { $list }"
-    echo "rdr pass on lo0 proto tcp from any to <ocvpn_targets> port 443 -> 127.0.0.1 port $REDIRECT_PORT"
-    echo "pass out route-to (lo0 127.0.0.1) proto tcp from any to <ocvpn_targets> port 443 keep state"
-}
+# === macOS: без pf. /etc/hosts → 127.0.0.1, xray слушает 127.0.0.1:443 ===
+# Раньше здесь был pf rdr + route-to на lo0. На macOS 26 такая связка живёт
+# ~40 секунд после загрузки правил, потом rdr перестаёт матчиться и пакет
+# умирает в lo0 (проверено: счётчик rdr не растёт, счётчик route-to растёт).
+# Поэтому маршрут задаём таблицей хостов, а адрес назначения xray берёт из SNI.
 
-pf_ensure_refs() {
-    # Идемпотентно добавляем ссылки на якорь в /etc/pf.conf (с бэкапом оригинала)
-    if grep -q -- "$PF_MARK" "$PF_CONF" 2>/dev/null; then
-        return 0
-    fi
-    if [[ ! -f "${PF_CONF}.ocvpn-bak" ]]; then
-        cp "$PF_CONF" "${PF_CONF}.ocvpn-bak"
-    fi
-    local tmp
-    tmp="$(mktemp /tmp/ocvpn-pfconf.XXXXXX)"
-    # Порядок в pf.conf обязателен: translation (rdr-anchor) ДО filtering (anchor).
-    # rdr-anchor вставляем после последней существующей rdr-anchor-строки,
-    # а anchor/load anchor добавляем в конец (filtering).
-    awk -v mark="$PF_MARK" -v anchor="$PF_ANCHOR" -v file="$PF_ANCHOR_FILE" '
-        { buf[NR] = $0 }
-        /^[[:space:]]*rdr-anchor/ { last = NR }
-        /^[[:space:]]*anchor/ && first_anchor == 0 { first_anchor = NR }
-        END {
-            if (last == 0) last = first_anchor - 1
-            for (i = 1; i <= NR; i++) {
-                print buf[i]
-                if (i == last) printf "rdr-anchor \"%s\" %s\n", anchor, mark
-            }
-            if (last <= 0) printf "rdr-anchor \"%s\" %s\n", anchor, mark
-            printf "anchor \"%s\" %s\n", anchor, mark
-            printf "load anchor \"%s\" from \"%s\" %s\n", anchor, file, mark
-        }
-    ' "$PF_CONF" > "$tmp"
-    cp "$tmp" "$PF_CONF"
-    rm -f "$tmp"
-}
-
+# Снять ссылки на наш anchor из /etc/pf.conf (наследие версий <=1.5.6).
 pf_remove_refs() {
-    # Убираем наши строки из pf.conf; если остался только наш блок — чистим
     [[ -f "$PF_CONF" ]] || return 0
-    local tmp
-    tmp="$(mktemp /tmp/ocvpn-pf.XXXXXX)"
+    local tmp; tmp="$(mktemp /tmp/ocvpn-pf.XXXXXX)"
     sed "/$PF_MARK\$/d" "$PF_CONF" > "$tmp"
     cp "$tmp" "$PF_CONF"
     rm -f "$tmp"
 }
 
 setup_routes_darwin() {
-    pf_remove_refs  # всегда чистим перед созданием (без бэкапа чужого)
-    hosts_setup
+    hosts_setup loopback
 
     local n
-    n=$(resolve_domains | grep -c . || true)
+    n=$(expanded_domains | grep -c . || true)
     if [[ "$n" -eq 0 ]]; then
-        err "Не найден ни один IP эндпоинтов opencode. Отказываюсь от маршрутизации."
+        err "Нет ни одного домена для маршрутизации. Отказываюсь от маршрутизации."
         hosts_cleanup
         return 1
     fi
 
-    pf_anchor_content > "$PF_ANCHOR_FILE"
-    pf_ensure_refs
-    # Включаем pf, если выключен (иначе rdr не работает)
-    pfctl -e 2>&1 | grep -v 'already enabled' || true
-    if ! pfctl -f "$PF_CONF"; then
-        err "pfctl -f $PF_CONF не сработал (см. ошибку выше)"
-        exit 1
+    # Наследие версий <=1.5.6: снять pf-правила, иначе старый rdr будет
+    # перехватывать трафик на 12345 и мешать новой схеме.
+    if grep -q -- "$PF_MARK" "$PF_CONF" 2>/dev/null; then
+        pf_remove_refs
+        rm -f "$PF_ANCHOR_FILE"
+        pfctl -f "$PF_CONF" 2>/dev/null || true
+        log "  сняты старые pf-правила (схема до 1.5.7)"
     fi
-    log "Маршрутизация активна (pf): $n IP/доменов opencode → через VPN"
+    log "Маршрутизация активна: $n доменов → 127.0.0.1:443 (VPN)"
 }
 
 cleanup_routes_darwin() {
@@ -614,7 +676,24 @@ xhttp_stream_settings() {
 # Общий каркас конфига xray: inbounds (socks/http/transparent) + routing.
 # $1 — готовый JSON outbound'а "proxy" (свой для каждого протокола), $2 — каталог.
 emit_xray_config() {
-    local proxy_json="$1" tmp="$2"
+    local proxy_json="$1" tmp="$2" tport tlisten tsettings
+    # Откуда берётся адрес назначения прозрачного входа.
+    # macOS: /etc/hosts указывает домены на 127.0.0.1, поэтому слушаем локальный
+    #   443, а реальный адрес берём из SNI (sniffing). settings без address/port —
+    #   иначе xray игнорирует destOverride и долбится в указанный адрес.
+    # Linux: iptables REDIRECT на 12345, адрес восстанавливаем followRedirect.
+    if is_macos; then
+        tport=443; tlisten="127.0.0.1"
+        tsettings='{
+                "network": "tcp"
+            }'
+    else
+        tport="$REDIRECT_PORT"; tlisten="0.0.0.0"
+        tsettings='{
+                "network": "tcp",
+                "followRedirect": true
+            }'
+    fi
     cat > "$tmp/config.json" <<XRAY_EOF
 {
     "log": { "loglevel": "warning" },
@@ -634,13 +713,10 @@ emit_xray_config() {
         },
         {
             "tag": "transparent",
-            "port": $REDIRECT_PORT,
-            "listen": "0.0.0.0",
+            "port": $tport,
+            "listen": "$tlisten",
             "protocol": "dokodemo-door",
-            "settings": {
-                "network": "tcp",
-                "followRedirect": true
-            },
+            "settings": $tsettings,
             "sniffing": {
                 "enabled": true,
                 "destOverride": ["http", "tls"]
@@ -654,6 +730,7 @@ emit_xray_config() {
     "routing": {
         "domainStrategy": "AsIs",
         "rules": [
+            { "type": "field", "inboundTag": ["transparent"], "outboundTag": "proxy" },
             { "type": "field", "outboundTag": "direct", "ip": ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4", "::1/128", "fc00::/7", "fe80::/10"] }
         ]
     }
@@ -1433,6 +1510,30 @@ QUARANTINE_HOURS="${OCVPN_QUARANTINE_HOURS:-6}"
 ROTATE_COOLDOWN="${OCVPN_ROTATE_COOLDOWN:-600}"
 ROTATE_MAX_PER_HOUR="${OCVPN_ROTATE_MAX_PER_HOUR:-6}"
 OPENCODE_LOG="${OCVPN_OPENCODE_LOG:-${OCVPN_USER_HOME:-$HOME}/.local/share/opencode/log/opencode.log}"
+
+# Под sudo состояние пишется в ДОМ пользователя, но владельцем файлов становится
+# root — после этого обычный (не-root) запуск и GUI получают «Permission denied»
+# на quarantine.tsv. Отдаём каталог владельцу домашнего каталога.
+_chown_to_user() { # путь
+    [[ "$(id -u 2>/dev/null || echo 1)" == "0" && -n "${OCVPN_USER_HOME:-}" ]] || return 0
+    [[ -e "$1" ]] || return 0
+    local uid gid
+    if is_macos; then
+        uid="$(stat -f '%u' "$OCVPN_USER_HOME" 2>/dev/null)"
+        gid="$(stat -f '%g' "$OCVPN_USER_HOME" 2>/dev/null)"
+    else
+        uid="$(stat -c '%u' "$OCVPN_USER_HOME" 2>/dev/null)"
+        gid="$(stat -c '%g' "$OCVPN_USER_HOME" 2>/dev/null)"
+    fi
+    [[ -n "$uid" && -n "$gid" ]] || return 0
+    chown -R "$uid:$gid" "$1" 2>/dev/null || true
+}
+
+_fix_state_owner() {
+    [[ "${_STATE_OWNER_FIXED:-0}" == "1" ]] && return 0
+    _STATE_OWNER_FIXED=1
+    _chown_to_user "$OCVPN_STATE_DIR"
+}
 ACTIVE_HOST=""; ACTIVE_PORT=""; ACTIVE_LABEL=""; ACTIVE_EXIT_IP=""
 
 ROTATE_PATTERNS=(
@@ -1490,6 +1591,7 @@ parse_reset_hours() {
 
 quarantine_prune() {
     mkdir -p "$OCVPN_STATE_DIR"
+    _fix_state_owner
     touch "$QUARANTINE_FILE"
     local now tmp
     now=$(date +%s)
@@ -1555,11 +1657,15 @@ check_model_available() {
     local auth_file="${OCVPN_USER_HOME:-$HOME}/.local/share/opencode/auth.json"
     if [[ -f "$auth_file" ]]; then
         api_key=$(python3 -c "
-import json, sys
+import json
 try:
     d = json.load(open('$auth_file'))
-    print(d.get('opencode', {}).get('key', ''))
-except: pass
+except Exception:
+    d = {}
+for name in sorted(d):
+    if name.startswith('opencode') and isinstance(d[name], dict) and d[name].get('key'):
+        print(d[name]['key'])
+        break
 " 2>/dev/null) || true
     fi
     if [[ -z "$api_key" ]]; then
@@ -1771,6 +1877,13 @@ reset_opencode_conns() {
         warn "Нет root: чтобы новый IP применился, перезапустите opencode (закрыть и открыть)."
         return 0
     fi
+    # macOS: домены указывают на 127.0.0.1, старые keep-alive сокеты держит сам
+    # opencode. Рвать все состояния 127.0.0.1 (pfctl -K) — значит бить чужие
+    # локальные сервисы, поэтому просто подсказываем.
+    if is_macos; then
+        log "  новый IP применится к новым соединениям; уже открытые в opencode — после его перезапуска"
+        return 0
+    fi
     local ips ip n=0
     if [[ -n "${OCVPN_RESET_IPS:-}" ]]; then
         ips="$OCVPN_RESET_IPS"
@@ -1780,11 +1893,7 @@ reset_opencode_conns() {
     [[ -n "$ips" ]] || return 0
     while IFS= read -r ip; do
         [[ -z "$ip" ]] && continue
-        if is_macos; then
-            pfctl -K "$ip" 2>/dev/null || true
-        else
-            ss -K dst "$ip" dport = :443 2>/dev/null || true
-        fi
+        ss -K dst "$ip" dport = :443 2>/dev/null || true
         n=$((n + 1))
     done <<< "$ips"
     [[ $n -gt 0 ]] && log "  сброшены активные соединения opencode ($n) — новый IP применится сразу"
@@ -1855,16 +1964,68 @@ rotate_now() {
 }
 trap rotate_now USR1
 
+# Туннель реально работает? (через socks в xray, а не "процесс жив")
+tunnel_healthy() {
+    local code
+    code=$(curl -s -o /dev/null -w '%{http_code}' \
+        --proxy "socks5h://127.0.0.1:$SOCKS_PORT" \
+        --connect-timeout "$HEALTH_TIMEOUT" --max-time "$HEALTH_TIMEOUT" \
+        "$TEST_URL" 2>/dev/null || true)
+    [[ "$code" == "204" ]]
+}
+
+# macOS: 127.0.0.1:443 займёт xray — проверить, что порт свободен.
+_macos_check_port443() {
+    is_macos || return 0
+    local pids pid cmd
+    pids="$(lsof -nP -iTCP:443 -sTCP:LISTEN -t 2>/dev/null | sort -u || true)"
+    [[ -z "$pids" ]] && return 0
+    for pid in $pids; do
+        cmd="$(ps -o command= -p "$pid" 2>/dev/null || true)"
+        [[ "$cmd" == *xray* ]] && continue
+        err "Порт 127.0.0.1:443 занят: pid $pid ($cmd)"
+        err "xray должен слушать 127.0.0.1:443 — освободи порт и запусти снова."
+        return 1
+    done
+    return 0
+}
+
 # Держатель: ждём xray; смерть xray = выход (перезапустит systemd/launchd).
-# Ротация по USR1 подменяет XRAY_PID на лету — такой wait просто продолжается.
+# Плюс раз в HEALTH_INTERVAL проверяет, что туннель реально отвечает; после
+# HEALTH_FAILS провалов подряд ротирует ключ (мёртвый узел, а не лимит).
+# Ротация по USR1 подменяет XRAY_PID на лету — wait продолжается.
 supervise() {
+    local fails=0 tick=0 now last
     while true; do
-        wait "$XRAY_PID" 2>/dev/null || true
-        if kill -0 "$XRAY_PID" 2>/dev/null; then
+        # тик 1с: реапим xray как только он умер (иначе PID остаётся зомби и
+        # kill -0 вечно врёт), а сигнал USR1 прерывает wait и запускает ротацию.
+        sleep 1 &
+        wait $! 2>/dev/null || true
+        if ! kill -0 "$XRAY_PID" 2>/dev/null; then
+            wait "$XRAY_PID" 2>/dev/null || true
+            kill -0 "$XRAY_PID" 2>/dev/null && continue
+            err "xray (pid $XRAY_PID) завершился. Выход — перезапустит systemd/launchd."
+            exit 1
+        fi
+        tick=$((tick + 1))
+        (( tick < HEALTH_INTERVAL )) && continue
+        tick=0
+        if tunnel_healthy; then
+            fails=0
             continue
         fi
-        err "xray (pid $XRAY_PID) завершился. Выход — перезапустит systemd/launchd."
-        exit 1
+        fails=$((fails + 1))
+        warn "  туннель не отвечает ($fails/$HEALTH_FAILS)"
+        (( fails < HEALTH_FAILS )) && continue
+        fails=0
+        now=$(date +%s); last=$(cat "$LAST_ROTATE_FILE" 2>/dev/null || echo 0)
+        if (( now - last < ROTATE_COOLDOWN )); then
+            warn "  ротация в cooldown (${ROTATE_COOLDOWN}c) — жду"
+            continue
+        fi
+        printf 'tunnel dead: %s провалов подряд\n' "$HEALTH_FAILS" > "$REASON_FILE"
+        log "  туннель мёртв — меняю ключ"
+        rotate_now || true
     done
 }
 
@@ -2049,10 +2210,11 @@ apply_hosts_live() {
 }
 
 add_host() {
-    local d="${1:-}"
+    local d="${1:-}" base
     d="${d//[[:space:]]/}"
-    if [[ -z "$d" || ! "$d" =~ ^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]]; then
-        err "Укажи корректный домен: ocvpn --add-host example.com"
+    base="$d"; [[ "$base" == '*.'* ]] && base="${base#\*.}"
+    if [[ -z "$base" || ! "$base" =~ ^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]]; then
+        err "Укажи корректный домен: ocvpn --add-host example.com (или *.example.com — сайт + все поддомены)"
         return 2
     fi
     mkdir -p "$(dirname "$USER_HOSTS_FILE")"
@@ -2359,7 +2521,8 @@ http/https (прокси), socks/socks5. hysteria2 не поддерживает
   из текущего региона (geo-block). Если модели недоступны — exit IP
   попадает в карантин на 12 ч, подключение отменяется, пробуется следующий.
 
-  ocvpn --add-host ДОМЕН  добавить свой хост для обхода через VPN (сразу, если активен)
+  ocvpn --add-host ДОМЕН  добавить свой хост для обхода через VPN (сразу, если активен).
+                          *.ДОМЕН — сам сайт и все его поддомены (список из CT-логов)
   ocvpn --rm-host ДОМЕН   убрать домен из пользовательского списка (файл: $USER_HOSTS_FILE)
   ocvpn --hosts           показать итоговый список доменов (встроенные + свои)
   ocvpn --cleanup        снять маршрутизацию, убрать IPv4-записи из /etc/hosts
@@ -2382,8 +2545,9 @@ do_status() {
         echo "xray: НЕ запущен"
         rc=1
     fi
-    local p
-    for p in "$SOCKS_PORT" "$HTTP_PORT" "$REDIRECT_PORT"; do
+    local p tport="$REDIRECT_PORT"
+    is_macos && tport=443
+    for p in "$SOCKS_PORT" "$HTTP_PORT" "$tport"; do
         if (command -v ss &>/dev/null && ss -tln 2>/dev/null | grep -F ":$p " >/dev/null) \
             || (exec 3<>/dev/tcp/127.0.0.1/$p) 2>/dev/null; then
             { exec 3>&-; } 2>/dev/null || true
@@ -2394,11 +2558,11 @@ do_status() {
         fi
     done
     if is_macos; then
-        if pfctl -s rules 2>/dev/null | grep -F ocvpn_targets >/dev/null \
-            || { [[ -f "$PF_ANCHOR_FILE" ]] && grep -q ocvpn_targets "$PF_ANCHOR_FILE"; }; then
-            echo "маршруты (pf $PF_ANCHOR): есть"
+        if grep -q -- "$HOSTS_MARK" "$HOSTS_FILE" 2>/dev/null \
+            && grep -q "127\.0\.0\.1 .*$HOSTS_MARK" "$HOSTS_FILE" 2>/dev/null; then
+            echo "маршруты (hosts → 127.0.0.1): есть"
         else
-            echo "маршруты (pf $PF_ANCHOR): нет"
+            echo "маршруты (hosts → 127.0.0.1): нет"
             rc=1
         fi
     else
@@ -2410,9 +2574,9 @@ do_status() {
         fi
     fi
     if grep -q -- "$HOSTS_MARK" "$HOSTS_FILE" 2>/dev/null; then
-        echo "$HOSTS_FILE: IPv4-записи есть ($(grep -c -- "$HOSTS_MARK" "$HOSTS_FILE"))"
+        echo "$HOSTS_FILE: записей ocvpn — $(grep -c -- "$HOSTS_MARK" "$HOSTS_FILE")"
     else
-        echo "$HOSTS_FILE: IPv4-записей нет"
+        echo "$HOSTS_FILE: записей ocvpn нет"
         rc=1
     fi
     # Активный ключ / exit IP / карантин / вотчдог (всё read-only)
@@ -2664,6 +2828,7 @@ main() {
 
     # Singleton: гасим прошлые держатели/xray/вотчдоги, чтобы не плодить дубли.
     stop_all
+    _macos_check_port443 || exit 1
 
     if ! pick_working_key ""; then
         err "Все кандидаты не сработали. Запусти ещё раз — будут другие случайные."
