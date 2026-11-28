@@ -416,7 +416,8 @@ echo "[6] Перезапуск и --subs"
 
 if bash "$SCRIPT" --help 2>/dev/null | grep -q -- "--restart" \
     && bash "$SCRIPT" --help 2>/dev/null | grep -q -- "--new-ip" \
-    && bash "$SCRIPT" --help 2>/dev/null | grep -q -- "--subs"; then
+    && bash "$SCRIPT" --help 2>/dev/null | grep -q -- "--subs" \
+    && bash "$SCRIPT" --help 2>/dev/null | grep -q -- "-sub"; then
     PASS=$((PASS+1)); echo "  ▸ help ключи: OK"
 else
     FAIL=$((FAIL+1)); echo "  ▸ help ключи: FAIL"
@@ -454,6 +455,10 @@ subs_case "url" 0 --subs https://example.com/sub.txt
 subs_case "флаг-после-команды" 0 --restart --subs https://example.com/sub.txt
 subs_case "мусор" 2 --subs 'не файл и не ссылка'
 subs_case "пусто" 2 --subs
+subs_case "короткий-флаг-url" 0 -sub https://example.com/sub.txt
+subs_case "короткий-флаг-файл" 0 -sub "$TESTS_DIR/keys.txt"
+subs_case "короткий-флаг-мусор" 2 -sub 'не файл и не ссылка'
+subs_case "короткий-флаг-пусто" 2 -sub
 
 # download_subscription из файла
 dl_case() { # $1=имя $2=want_rc $3=файл

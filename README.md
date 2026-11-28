@@ -158,7 +158,8 @@ ocvpn --daemon          # в фон (лог ~/.local/share/ocvpn/ocvpn.log)
 ocvpn --daemon --watch  # фон + вотчдог: сам ловит лимиты и ротирует IP
 ocvpn --new-ip          # сменить exit IP сейчас
 ocvpn --restart         # перезапустить в фоне: новый ключ (+ обычно новый IP)
-ocvpn --subs https://…  # разовый источник ключей (URL подписки или txt с vless://)
+ocvpn -sub https://…    # разовый источник ключей (URL подписки или txt с vless://)
+                        # то же самое: ocvpn --subs https://…
 ```
 
 На macOS — GUI: распаковать `dist/ocvpn-*-macos.tar.gz`, `sudo ./install.sh`,
@@ -168,8 +169,8 @@ ocvpn --subs https://…  # разовый источник ключей (URL п
 ключи, найдёт рабочий сервер и поднимет прокси.
 
 Запуск без root (macOS/Linux) из интерактивного терминала сам перезапустится через
-`sudo` (один запрос пароля; `OCVPN_NO_ELEVATE=1` отключает). `--status`, `--hosts`,
-`--subs` работают без root.
+`sudo` (один запрос пароля; `OCVPN_NO_ELEVATE=1` отключает). `--status`, `--hosts`
+работают без root; `-sub`/`--subs` — обычный запуск, он сам поднимет sudo.
 
 **После запуска** открой сессию opencode. Маршрутизация — на уровне ядра, env не нужны.
 
@@ -210,9 +211,10 @@ ocvpn --ensure-opencode auto       # найти opencode; если нет — п
 | `ocvpn --install-opencode-command` | Установить команду `/ocvpn` в конфиг opencode |
 | `ocvpn --ensure-opencode [auto\|yes\|no]` | Найти opencode; если нет — предложить установку |
 
-`--subs URL|ФАЙЛ` можно передать в любом месте командной строки — разовый источник
-ключей (URL подписки или готовый txt с `vless://`), например
-`ocvpn --subs https://provider/sub --restart`.
+`-sub URL|ФАЙЛ` (алиас `--subs`) можно передать в любом месте командной строки —
+разовый источник ключей (URL подписки или готовый txt с `vless://`), например
+`ocvpn -sub https://provider/sub --restart`. При foreground-запуске адрес
+подписки печатается первой строкой.
 
 ## Обновление
 
@@ -375,7 +377,7 @@ TIMEOUT=5        # таймаут теста generate_204 (сек)
 
 Поддерживаются plain-text и **base64** подписки. Приоритет источника:
 
-`--subs URL|ФАЙЛ` (разово) > `OCVPN_SUBS_URL` (env) > `~/.ocvpn-subs-url` (файл) >
+`-sub`/`--subs URL|ФАЙЛ` (разово) > `OCVPN_SUBS_URL` (env) > `~/.ocvpn-subs-url` (файл) >
 `/etc/ocvpn/subs-url` (системная) > встроенный публичный fallback.
 
 ```bash
@@ -385,7 +387,7 @@ printf '%s\n' 'https://provider.example/sub/TOKEN' > ~/.ocvpn-subs-url && chmod 
 sudo sh -c 'printf "%s\n" "<URL>" > /etc/ocvpn/subs-url && chmod 600 /etc/ocvpn/subs-url'
 ```
 
-`--subs` с **файлом** берёт готовый txt с `vless://` без скачивания. Учитываются
+`-sub`/`--subs` с **файлом** берёт готовый txt с `vless://` без скачивания. Учитываются
 ключи `vless`/`vmess`/`trojan`/`ss`/`http(s)`/`socks` типов, которые умеет
 преобразовать генератор xray-конфига; неподдерживаемые отфильтровываются.
 

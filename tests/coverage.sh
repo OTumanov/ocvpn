@@ -135,8 +135,11 @@ for i, l in enumerate(src_lines, 1):
         continue
     if in_cont:
         # продолжение команды (перенос через \) — одна команда.
+        # Кавычки на такой строке всё равно открывают строку: например,
+        # `| python3 -c "` после переноса, дальше многострочный скрипт.
         if not l.rstrip().endswith('\\'):
             in_cont = False
+        qstate = _quote_state(l, None)
         continue
     s = l.strip()
     if s.startswith('#'):

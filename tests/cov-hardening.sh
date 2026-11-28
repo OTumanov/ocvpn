@@ -12,6 +12,8 @@ check_true "_needs_root: --daemon" _needs_root --daemon
 check_true "_needs_root: --cleanup" _needs_root --cleanup
 check_true "_needs_root: --add-host" _needs_root --add-host
 check_true "_needs_root: --rm-host" _needs_root --rm-host
+check_true "_needs_root: -sub" _needs_root -sub https://x/y
+check_true "_needs_root: --subs" _needs_root --subs https://x/y
 check "_needs_root: --status не root" "1" "$(_needs_root --status; echo $?)"
 check "_needs_root: --hosts не root" "1" "$(_needs_root --hosts; echo $?)"
 

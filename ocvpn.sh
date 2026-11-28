@@ -38,7 +38,7 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.5.8"
+OCVPN_VERSION="1.5.9"
 # Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
@@ -1375,40 +1375,45 @@ _fetch_one_source() {
     return 1
 }
 
+# Источники ключей в порядке приоритета — по одному в строке.
+# Та же логика, что и в download_subscription: баннер при старте не врёт.
+subs_source_list() {
+    if [[ -n "${OCVPN_SUBS_FILE:-}" ]]; then
+        printf '%s\n' "$OCVPN_SUBS_FILE"
+        return 0
+    fi
+    if [[ -n "${OCVPN_SUBS_URL:-}" ]]; then
+        printf '%s\n' "$OCVPN_SUBS_URL"
+        return 0
+    fi
+    local f line see=0
+    for f in "${OCVPN_USER_HOME:-$HOME}/.ocvpn-subs-url" "$SYS_SUBS_FILE"; do
+        [[ -s "$f" && -r "$f" ]] || continue
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            [[ -z "$line" || "$line" == \#* ]] && continue
+            printf '%s\n' "$line"
+            see=1
+        done < "$f"
+        break
+    done
+    (( see )) || printf '%s\n' "$SUBS_FALLBACK_URL"
+}
+
 # === Сбор ключей из всех источников (env > ~/.ocvpn-subs-url > /etc/ocvpn/subs-url).
 # Файл может содержать НЕСКОЛЬКО ссылок (по строке) — берём все разом. ===
 download_subscription() {
-    local out="$1"
+    local out="$1" src
     : > "$out"
 
-    if [[ -n "${OCVPN_SUBS_FILE:-}" ]]; then
-        [[ -f "$OCVPN_SUBS_FILE" ]] || { err "Файл ключей не найден: $OCVPN_SUBS_FILE"; return 1; }
-        _fetch_one_source "$OCVPN_SUBS_FILE" >> "$out"
-    else
-        local sources=() line
-        if [[ -n "${OCVPN_SUBS_URL:-}" ]]; then
-            sources+=("$OCVPN_SUBS_URL")
-        elif [[ -s "${OCVPN_USER_HOME:-$HOME}/.ocvpn-subs-url" && -r "${OCVPN_USER_HOME:-$HOME}/.ocvpn-subs-url" ]]; then
-            while IFS= read -r line || [[ -n "$line" ]]; do
-                [[ -z "$line" || "$line" == \#* ]] && continue
-                sources+=("$line")
-            done < "${OCVPN_USER_HOME:-$HOME}/.ocvpn-subs-url"
-        elif [[ -s "$SYS_SUBS_FILE" && -r "$SYS_SUBS_FILE" ]]; then
-            while IFS= read -r line || [[ -n "$line" ]]; do
-                [[ -z "$line" || "$line" == \#* ]] && continue
-                sources+=("$line")
-            done < "$SYS_SUBS_FILE"
-        else
-            sources=("$SUBS_FALLBACK_URL")
-        fi
-        if [[ ${#sources[@]} -eq 0 ]]; then
-            sources=("$SUBS_FALLBACK_URL")
-        fi
-        local s
-        for s in "${sources[@]}"; do
-            _fetch_one_source "$s" >> "$out"
-        done
+    if [[ -n "${OCVPN_SUBS_FILE:-}" && ! -f "$OCVPN_SUBS_FILE" ]]; then
+        err "Файл ключей не найден: $OCVPN_SUBS_FILE"
+        return 1
     fi
+    while IFS= read -r src; do
+        if [[ -n "$src" ]]; then
+            _fetch_one_source "$src" >> "$out"
+        fi
+    done < <(subs_source_list)
 
     # оставляем только поддерживаемые схемы и убираем дубли
     if [[ -s "$out" ]]; then
@@ -1418,6 +1423,19 @@ download_subscription() {
     fi
     [[ -s "$out" ]] || { err "В источниках нет поддерживаемых ключей"; return 1; }
     log "Ключей собрано: $(grep -c . "$out")."
+}
+
+# Источник подписки в начале foreground-запуска. Для --daemon не зовём:
+# там весь вывод и так уходит в лог.
+print_subs_banner() {
+    local src
+    if [[ -n "${OCVPN_SUBS_FILE:-}" ]]; then
+        log "Подписка: файл ключей $OCVPN_SUBS_FILE"
+        return 0
+    fi
+    while IFS= read -r src; do
+        log "Подписка: $src"
+    done < <(subs_source_list)
 }
 
 # Поддерживаем ли ключ (vless/vmess/trojan/ss; типы транспорта, что умеет xray)
@@ -1637,12 +1655,13 @@ quarantine_count() {
 # Если ВСЕ free-модели вернули geo-block — exit IP нерабочий.
 # Возвращает 0 = доступно (хотя бы одна free OK), 1 = все заблокированы.
 FREE_MODELS=(
-    "opencode/muse-spark-1.3-contributor-free"
-    "opencode/muse-spark-1.2-contributor-free"
-    "opencode/ling-3.0-flash-fin-free"
-    "opencode/nemotron-3-ultra-free"
-    "opencode/mimo-v2.5-free"
+    "deepseek-v4.1-flash-free"
+    "mimo-v2.6-flash-free"
+    "nemotron-3.5-lightning-free"
 )
+# OpenCode v2: инференс живёт на opencode.ai/inference/openai/v1 (api.opencode.ai — 404).
+OPENCODE_API_URL="https://opencode.ai/inference/openai/v1/chat/completions"
+OPENCODE_MODELS_URL="https://opencode.ai/inference/openai/v1/models"
 GEO_BLOCK_PATTERNS=(
     "not available in your country"
     "not available in your region"
@@ -1669,26 +1688,68 @@ for name in sorted(d):
         break
 " 2>/dev/null) || true
     fi
+    # OpenCode v2 держит ключи не в auth.json, а в SQLite (opencode.db):
+    # без фолбэка проверка моделей молча пропускалась.
     if [[ -z "$api_key" ]]; then
-        warn "  auth.json не найден или нет ключа opencode — пропускаю проверку моделей"
+        local db_file="${OCVPN_USER_HOME:-$HOME}/.local/share/opencode/opencode.db"
+        if [[ -f "$db_file" ]]; then
+            api_key=$(python3 -c "
+import sqlite3, json
+try:
+    con = sqlite3.connect('file:' + '$db_file' + '?mode=ro', uri=True)
+    for (v,) in con.execute(\"select value from credential where integration_id like 'opencode%' and active=1 order by time_created\"):
+        try:
+            d = json.loads(v)
+        except Exception:
+            continue
+        if isinstance(d, dict) and d.get('key'):
+            print(d['key'])
+            break
+except Exception:
+    pass
+" 2>/dev/null) || true
+        fi
+    fi
+    if [[ -z "$api_key" ]]; then
+        warn "  нет ключа opencode (ни auth.json, ни opencode.db) — пропускаю проверку моделей"
         return 0
     fi
-    local ok_count=0 blocked_count=0 total=${#FREE_MODELS[@]}
+    local ok_count=0 blocked_count=0
+    # Список free-моделей тянем с /models (он меняется); статический — фолбэк.
+    local models=("${FREE_MODELS[@]}")
+    local dyn
+    dyn=$(curl -s --proxy "socks5h://127.0.0.1:$SOCKS_PORT" \
+            --connect-timeout 5 --max-time 8 \
+            -H "Authorization: Bearer $api_key" "$OPENCODE_MODELS_URL" 2>/dev/null \
+        | python3 -c "
+import sys, json
+try:
+    d = json.load(sys.stdin)
+    ids = [m['id'] for m in d.get('data', []) if str(m.get('id', '')).endswith('-free')]
+    print('\n'.join(ids[:5]))
+except Exception:
+    pass
+" 2>/dev/null) || true
+    if [[ -n "$dyn" ]]; then
+        mapfile -t models <<< "$dyn"
+    fi
+    local total=${#models[@]}
     local model
-    for model in "${FREE_MODELS[@]}"; do
+    for model in "${models[@]}"; do
+        [[ -z "$model" ]] && continue
         local payload
         payload=$(printf '{"model":"%s","messages":[{"role":"user","content":"ping"}],"max_tokens":1}' "$model")
         local http_code body
         body=$(curl -s -w '\n%{http_code}' \
             --proxy "socks5h://127.0.0.1:$SOCKS_PORT" \
             --connect-timeout 8 --max-time 12 \
-            -X POST "https://api.opencode.ai/v1/chat/completions" \
+            -X POST "$OPENCODE_API_URL" \
             -H "Content-Type: application/json" \
             -H "Authorization: Bearer $api_key" \
             -d "$payload" 2>/dev/null) || true
         http_code=$(printf '%s' "$body" | tail -n1)
         body=$(printf '%s' "$body" | sed '$d')
-        local short_model="${model#opencode/}"
+        local short_model="$model"
         # 200/201 = OK, 429 = rate limit (не geo, считаем OK)
         if [[ "$http_code" == "200" || "$http_code" == "201" || "$http_code" == "429" ]]; then
             ok_count=$((ok_count+1))
@@ -2163,7 +2224,7 @@ do_watch() {
     done
 }
 
-# Разбор --subs <http(s)-url|путь-к-файлу>: файл — готовый txt с vless://
+# Разбор -sub/--subs <http(s)-url|путь-к-файлу>: файл — готовый txt с vless://
 # ключами, URL — подписка для скачивания. Действует разово (не сохраняется).
 parse_subs_flag() {
     local next=0 a
@@ -2175,15 +2236,15 @@ parse_subs_flag() {
             elif [[ "$a" =~ ^https?:// ]]; then
                 export OCVPN_SUBS_URL="$a" OCVPN_SUBS_FROM_FLAG=1
             else
-                err "--subs: не файл и не http(s)-URL: $a"
+                err "-sub/--subs: не файл и не http(s)-URL: $a"
                 exit 2
             fi
-        elif [[ "$a" == "--subs" ]]; then
+        elif [[ "$a" == "--subs" || "$a" == "-sub" ]]; then
             next=1
         fi
     done
     if (( next )); then
-        err "--subs: нет значения (нужен URL или путь к файлу)"
+        err "-sub/--subs: нет значения (нужен URL или путь к файлу)"
         exit 2
     fi
 }
@@ -2329,7 +2390,7 @@ description: Управление ocvpn — статус VPN, подписка, 
 
 Затем предложи меню:
 1. Сменить IP — `ocvpn --new-ip`. При root/passwordless-sudo соединения сбрасываются автоматически (новый IP применяется сразу). Если прав нет — сообщи: «Перезапустите opencode (закрыть и открыть заново)» — терминал не нужен.
-2. Подписка — спроси URL и выполни `ocvpn --subs <URL>`. При root продублируй: `printf '%s\n' '<URL>' > /etc/ocvpn/subs-url && chmod 600 /etc/ocvpn/subs-url`.
+2. Подписка — спроси URL и выполни `ocvpn -sub <URL>` (или `--subs`). При root продублируй: `printf '%s\n' '<URL>' > /etc/ocvpn/subs-url && chmod 600 /etc/ocvpn/subs-url`.
 3. Свой хост через VPN — спроси домен(ы) и выполни `ocvpn --add-host <домен>`; убрать — `ocvpn --rm-host <домен>`; показать список — `ocvpn --hosts`.
 4. Старт/стоп сервиса — Linux: `systemctl start|stop ocvpn`; macOS: `launchctl kickstart -k system/ai.opencode.ocvpn` / `launchctl bootout system/ai.opencode.ocvpn`.
 5. Очистка — `ocvpn --cleanup`.
@@ -2337,7 +2398,7 @@ description: Управление ocvpn — статус VPN, подписка, 
 
 Правила:
 - Никогда не запускай интерактивный `sudo` (зависнет). Сначала `id -u`; если не root — `sudo -n true`.
-  Есть права → команды напрямую или через `sudo -n`. Нет → только `ocvpn --status`/`--subs`/`--hosts` и инструкция «перезапустите opencode».
+  Есть права → команды напрямую или через `sudo -n`. Нет → только `ocvpn --status`/`-sub`/`--hosts` и инструкция «перезапустите opencode».
 - Подкоманды: `/ocvpn ip|new-ip`, `/ocvpn subs <URL>`, `/ocvpn add-host <домен>`, `/ocvpn rm-host <домен>`, `/ocvpn hosts`, `/ocvpn start|stop`, `/ocvpn cleanup`, `/ocvpn status`, `/ocvpn update`.
 - Ничего сверх перечисленного не делай.
 OCVPN_CMD_MD
@@ -2510,7 +2571,8 @@ http/https (прокси), socks/socks5. hysteria2 не поддерживает
   ocvpn --ensure-opencode [auto|yes|no]
                          найти opencode; если нет — предложить установку
 
-  --subs URL|ФАЙЛ       разовый источник ключей для запуска/рестарта.
+  -sub URL|ФАЙЛ, --subs URL|ФАЙЛ
+                        разовый источник ключей для запуска/рестарта.
                         Файл может содержать несколько ссылок на подписки
                         и/или готовые ключи (по строке) — берутся все разом.
 
@@ -2647,6 +2709,8 @@ daemon_start() {
 _needs_root() {
     case "${1:-}" in
         ""|--rotate|--new-ip|--restart|--watch|--daemon|-d|--cleanup|--add-host|--rm-host|--remove-host|--update|--self-update) return 0 ;;
+        # Модификаторы обычного запуска (не подкоманды): с них тоже нужен root.
+        -sub|--subs|--user-home) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -2657,7 +2721,7 @@ _elevate_args() {
     local -a extra=() a
     local have_subs=0 have_home=0
     for a in "$@"; do
-        [[ "$a" == "--subs" ]] && have_subs=1
+        [[ "$a" == "--subs" || "$a" == "-sub" ]] && have_subs=1
         [[ "$a" == "--user-home" ]] && have_home=1
     done
     [[ $have_home -eq 0 ]] && extra+=(--user-home "${OCVPN_USER_HOME:-$HOME}")
@@ -2795,6 +2859,9 @@ main() {
             ;;
     esac
 
+    # Самый первый вывод подключения — откуда берём ключи.
+    print_subs_banner
+
     # Проверка новой версии при запуске (с кешем; в TTY предложит обновиться).
     check_update_offer "$@"
 
@@ -2814,7 +2881,7 @@ main() {
         warn "Подписка не задана — используется публичный fallback-источник (чужой). Своя: ~/.ocvpn-subs-url или системная /etc/ocvpn/subs-url"
     fi
     if [[ "${OCVPN_SUBS_FROM_FLAG:-}" == 1 ]]; then
-        log "Подписка из --subs (разово; постоянно: ~/.ocvpn-subs-url или /etc/ocvpn/subs-url)"
+        log "Подписка из -sub/--subs (разово; постоянно: ~/.ocvpn-subs-url или /etc/ocvpn/subs-url)"
     fi
 
     OCVPN_OWNER=1  # этот процесс владеет xray+маршрутами — EXIT-trap активен

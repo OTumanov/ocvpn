@@ -239,11 +239,12 @@ check "models 451 -> 1" "1" "$(cm 451 '')"
 check "models 403 geo-body -> 1" "1" "$(cm 403 'not available in your country')"
 check "models 200 geo-body -> 0 (200 важнее)" "0" "$(cm 200 'not available in your country')"
 
-# кэша нет: ровно по одному запросу на каждую FREE_MODEL
+# кэша нет: один запрос за списком /models + по одному на каждую FREE_MODEL
+# (заглушка curl отдаёт пустой список — остаётся статический FREE_MODELS).
 : > "$WORK/cm_calls"
 ( curl() { echo x >> "$WORK/cm_calls"; printf '%s\n%s' '' 200; }
   check_model_available >/dev/null 2>&1 )
-check "models: запросов на каждую модель (кэша нет)" "${#FREE_MODELS[@]}" \
+check "models: запросов на каждую модель (кэша нет)" "$(( ${#FREE_MODELS[@]} + 1 ))" \
     "$(grep -c . "$WORK/cm_calls")"
 
 # нет auth.json -> 0 без сети
