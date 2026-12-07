@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# TDD: build_balanced_nodes — сбор пула 3..7 из подписок, карантин, дедуп host:port.
+. "$(dirname "$0")/lib.sh"
+
+mk() { mktemp -d "$WORK/cfg.XXXXXX"; }
+
+seed() { # file
+    cat > "$1" <<'EOF'
+vless://11111111-1111-1111-1111-111111111111@h1.example:443?security=tls&sni=h1.example&type=tcp#one
+vless://22222222-2222-2222-2222-222222222222@h2.example:443?security=tls&sni=h2.example&type=tcp#two
+vless://33333333-3333-3333-3333-333333333333@h3.example:443?security=tls&sni=h3.example&type=tcp#three
+vless://44444444-4444-4444-4444-444444444444@h4.example:443?security=tls&sni=h4.example&type=tcp#four
+vless://55555555-5555-5555-5555-555555555555@h5.example:443?security=tls&sni=h5.example&type=tcp#five
+EOF
+}
+
+# карантин: h2 исключается
+quarantine_blocked() { [[ "$1" == "h2.example" ]]; }
+d="$(mk)"; seed "$d/subs.txt"
+build_balanced_nodes "$d/subs.txt" "$d/nodes.json" 4 >/dev/null 2>&1
+check "pool: размер 4" "4" "$(jget "$d/nodes.json" "len(d)")"
+check "pool: теги node-1..4" "node-1,node-2,node-3,node-4" "$(jget "$d/nodes.json" "','.join(o['tag'] for o in d)")"
+check "pool: карантин h2 исключён" "0" "$(jget "$d/nodes.json" "sum(1 for o in d if o.get('settings',{}).get('address')=='h2.example')")"
+
+quarantine_blocked() { return 1; }
+
+# меньше кандидатов, чем N — берём сколько есть
+d2="$(mk)"; head -n 2 "$d/subs.txt" > "$d2/subs.txt"
+build_balanced_nodes "$d2/subs.txt" "$d2/nodes.json" 7 >/dev/null 2>&1
+check "pool: меньше кандидатов -> все" "2" "$(jget "$d2/nodes.json" "len(d)")"
+
+# дедуп host:port: дубликат h1 не должен дать 2 ноды
+d3="$(mk)"; seed "$d3/subs.txt"; { cat "$d3/subs.txt"; head -n 1 "$d3/subs.txt"; } > "$d3/dup.txt"
+build_balanced_nodes "$d3/dup.txt" "$d3/nodes.json" 7 >/dev/null 2>&1
+check "pool: дедуп host:port" "5" "$(jget "$d3/nodes.json" "len(d)")"
+
+# пусто -> rc 1
+d4="$(mk)"; : > "$d4/subs.txt"
+build_balanced_nodes "$d4/subs.txt" "$d4/nodes.json" 5 >/dev/null 2>&1; rc=$?
+check "pool: пусто -> rc1" "1" "$rc"
+
+# дефолтный n (без 3-го аргумента) = 5
+d5="$(mk)"; seed "$d5/subs.txt"
+build_balanced_nodes "$d5/subs.txt" "$d5/nodes.json" >/dev/null 2>&1
+check "pool: дефолт без n -> 5" "5" "$(jget "$d5/nodes.json" "len(d)")"
+
+# мусорный n -> дефолт 5
+d6="$(mk)"; seed "$d6/subs.txt"
+build_balanced_nodes "$d6/subs.txt" "$d6/nodes.json" abc >/dev/null 2>&1
+check "pool: мусорный n -> дефолт 5" "5" "$(jget "$d6/nodes.json" "len(d)")"
+
+# нет файла подписок -> rc1
+build_balanced_nodes "$d6/missing.txt" "$d6/nodes.json" >/dev/null 2>&1; rc=$?
+check "pool: нет файла -> rc1" "1" "$rc"
+
+# битый ключ пропускается (url_host_port fail)
+d7="$(mk)"; seed "$d7/subs.txt"; { cat "$d7/subs.txt"; echo 'vless://bad'; } > "$d7/s.txt"
+build_balanced_nodes "$d7/s.txt" "$d7/nodes.json" 5 >/dev/null 2>&1
+check "pool: битый ключ пропущен" "5" "$(jget "$d7/nodes.json" "len(d)")"
+
+finish

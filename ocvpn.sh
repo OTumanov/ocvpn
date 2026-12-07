@@ -661,6 +661,166 @@ emit_xray_config() {
 XRAY_EOF
 }
 
+balance_strategy() {
+    local s="${OCVPN_BALANCE_STRATEGY:-leastPing}"
+    case "$s" in
+        roundRobin|leastPing|leastLoad) printf '%s' "$s" ;;
+        *) printf 'leastPing' ;;
+    esac
+}
+
+balance_pool_size() {
+    local n="${OCVPN_BALANCE_POOL:-5}"
+    if [[ "$n" =~ ^[0-9]+$ ]]; then
+        n=$((10#$n))
+    else
+        n=5
+    fi
+    if (( n < 3 )); then n=3; fi
+    if (( n > 7 )); then n=7; fi
+    printf '%s' "$n"
+}
+
+build_balanced_nodes() {
+    local subs_file="$1" out="$2" n="${3:-}"
+    [[ -r "$subs_file" ]] || { err "balanced: нет файла подписок $subs_file"; return 1; }
+    [[ -n "$n" ]] || n="$(balance_pool_size)"
+    [[ "$n" =~ ^[0-9]+$ ]] || n="$(balance_pool_size)"
+    local work="$TMPDIR/balance_nodes"
+    rm -rf "$work"; mkdir -p "$work" || return 1
+    local seen="$work/seen"; : > "$seen"
+    local nd="$work/nodes.ndjson"; : > "$nd"
+    local got=0 url hp host port d
+    while IFS= read -r url; do
+        [[ -z "$url" ]] && continue
+        if (( got >= n )); then break; fi
+        hp="$(url_host_port "$url" 2>/dev/null)" || continue
+        host="${hp% *}"; port="${hp##* }"
+        [[ -n "$host" && -n "$port" ]] || continue
+        if grep -qxF "$host $port" "$seen" 2>/dev/null; then continue; fi
+        printf '%s %s\n' "$host" "$port" >> "$seen"
+        if quarantine_blocked "$host" "$port" "" 2>/dev/null; then continue; fi
+        d="$work/node_$((got + 1))"; mkdir -p "$d"
+        uri_to_xray "$url" "$d" >/dev/null 2>&1 || continue
+        python3 - "$d/config.json" "$((got + 1))" >> "$nd" <<'POOLOB' || continue
+import json
+import sys
+
+ob = json.load(open(sys.argv[1], encoding="utf-8"))["outbounds"][0]
+ob["tag"] = "node-" + sys.argv[2]
+print(json.dumps(ob))
+POOLOB
+        got=$((got + 1))
+    done < <(candidate_pool "$subs_file")
+    if (( got == 0 )); then
+        err "balanced: нет валидных нод в подписке"
+        return 1
+    fi
+    python3 - "$nd" "$out" <<'POOLARR'
+import json
+import sys
+
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+json.dump(rows, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
+POOLARR
+    log "balanced: собрано нод: $got"
+    return 0
+}
+
+emit_balanced_config() {
+    local nodes_file="$1" tmp="$2"
+    [[ -r "$nodes_file" ]] || { err "balanced: нет файла нод $nodes_file"; return 1; }
+    local strategy probe interval
+    strategy="$(balance_strategy)"
+    probe="${OCVPN_BALANCE_PROBE_URL:-https://api.opencode.ai}"
+    interval="${OCVPN_BALANCE_PROBE_INTERVAL:-30s}"
+    mkdir -p "$tmp" || return 1
+    python3 - "$nodes_file" "$tmp/config.json" "$strategy" "$probe" "$interval" "$SOCKS_PORT" "$HTTP_PORT" "$REDIRECT_PORT" <<'BALPY'
+import json
+import sys
+
+nodes_file, out, strategy, probe, interval, socks, http, red = sys.argv[1:9]
+try:
+    nodes = json.load(open(nodes_file, encoding="utf-8"))
+except Exception:
+    sys.exit("emit_balanced_config: bad nodes json")
+if not isinstance(nodes, list) or not nodes:
+    sys.exit("emit_balanced_config: no nodes")
+
+private = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+           "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
+           "224.0.0.0/4", "240.0.0.0/4", "::1/128", "fc00::/7", "fe80::/10"]
+cfg = {
+    "log": {"loglevel": "warning"},
+    "inbounds": [
+        {"tag": "socks", "port": int(socks), "listen": "127.0.0.1", "protocol": "socks",
+         "settings": {"auth": "noauth", "udp": True}},
+        {"tag": "http", "port": int(http), "listen": "127.0.0.1", "protocol": "http"},
+        {"tag": "transparent", "port": int(red), "listen": "0.0.0.0",
+         "protocol": "dokodemo-door",
+         "settings": {"network": "tcp", "followRedirect": True},
+         "sniffing": {"enabled": True, "destOverride": ["http", "tls"]}},
+    ],
+    "outbounds": nodes + [{"tag": "direct", "protocol": "freedom"}],
+    "burstObservatory": {
+        "subjectSelector": ["node-"],
+        "pingConfig": {"destination": probe, "interval": interval, "timeout": "5s",
+                       "httpMethod": "HEAD"},
+    },
+    "routing": {
+        "domainStrategy": "AsIs",
+        "balancers": [
+            {"tag": "balanced", "selector": ["node-"],
+             "strategy": {"type": strategy}},
+        ],
+        "rules": [
+            {"type": "field", "outboundTag": "direct", "ip": private},
+            {"type": "field", "network": "tcp,udp", "balancerTag": "balanced"},
+        ],
+    },
+}
+json.dump(cfg, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+BALPY
+}
+
+parse_pinned_subs() {
+    local file="$1"
+    [[ -r "$file" ]] || { err "telegram: нет файла $file"; return 1; }
+    python3 - "$file" <<'TGPY'
+import json
+import re
+import sys
+
+try:
+    doc = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit("parse_pinned_subs: bad json")
+
+pm = ((doc.get("result") or {}).get("pinned_message")) or doc.get("pinned_message") or {}
+rich = pm.get("rich_message") or {}
+pat = re.compile(r'(?:vless|vmess|trojan|ss|socks5h|socks5|socks|https?)://[^\s<>"\']+')
+out = []
+
+
+def walk(node):
+    if isinstance(node, dict):
+        for value in node.values():
+            walk(value)
+    elif isinstance(node, list):
+        for item in node:
+            walk(item)
+    elif isinstance(node, str):
+        for url in pat.findall(node):
+            url = url.rstrip(".,;)]}\'\"")
+            if url and url not in out:
+                out.append(url)
+
+
+walk(rich)
+sys.stdout.write("\n".join(out))
+TGPY
+}
+
 vless_to_xray() {
     local url="$1"
     local tmp="$2"
