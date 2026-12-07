@@ -38,7 +38,7 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.5.10"
+OCVPN_VERSION="1.6.0"
 # Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
@@ -738,6 +738,206 @@ emit_xray_config() {
     }
 }
 XRAY_EOF
+}
+
+balance_strategy() {
+    local s="${OCVPN_BALANCE_STRATEGY:-leastPing}"
+    case "$s" in
+        roundRobin|leastPing|leastLoad) printf '%s' "$s" ;;
+        *) printf 'leastPing' ;;
+    esac
+}
+
+balance_pool_size() {
+    local n="${OCVPN_BALANCE_POOL:-5}"
+    if [[ "$n" =~ ^[0-9]+$ ]]; then
+        n=$((10#$n))
+    else
+        n=5
+    fi
+    if (( n < 3 )); then n=3; fi
+    if (( n > 7 )); then n=7; fi
+    printf '%s' "$n"
+}
+
+node_probe_ok() {
+    local url="$1" i="${2:-1}"
+    local sp=$((24000 + i % 900))
+    local hp=$((25000 + i % 900))
+    local rp=$((26000 + i % 900))
+    local d="$TMPDIR/probe_$i"
+    rm -rf "$d"; mkdir -p "$d" || return 1
+    SOCKS_PORT="$sp" HTTP_PORT="$hp" REDIRECT_PORT="$rp" uri_to_xray "$url" "$d" >/dev/null 2>&1 || return 1
+    SOCKS_PORT="$sp" HTTP_PORT="$hp" REDIRECT_PORT="$rp" "$XRAY_BIN" run -c "$d/config.json" >/dev/null 2>&1 &
+    local pid=$!
+    sleep 1
+    if ! kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+        return 1
+    fi
+    local code
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --proxy "socks5h://127.0.0.1:$sp" "${OCVPN_BALANCE_PROBE_URL:-https://api.opencode.ai}" 2>/dev/null || true)
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    [[ -n "$code" && "$code" != "000" ]] && return 0
+    return 1
+}
+
+build_balanced_nodes() {
+    local subs_file="$1" out="$2" n="${3:-}"
+    [[ -r "$subs_file" ]] || { err "balanced: нет файла подписок $subs_file"; return 1; }
+    [[ -n "$n" ]] || n="$(balance_pool_size)"
+    [[ "$n" =~ ^[0-9]+$ ]] || n="$(balance_pool_size)"
+    local work="$TMPDIR/balance_nodes"
+    rm -rf "$work"; mkdir -p "$work" || return 1
+    local seen="$work/seen"; : > "$seen"
+    local nd="$work/nodes.ndjson"; : > "$nd"
+    local validate="${OCVPN_BALANCE_VALIDATE:-0}"
+    local got=0 url hp host port d attempts=0 maxattempts prefix="${4:-node-}"
+    maxattempts=$((n * 5))
+    local pool="$work/pool.txt"
+    if [[ "$validate" == "1" ]]; then
+        candidate_pool "$subs_file" | shuffle > "$pool"
+    else
+        candidate_pool "$subs_file" > "$pool"
+    fi
+    while IFS= read -r url; do
+        [[ -z "$url" ]] && continue
+        if (( got >= n )); then break; fi
+        hp="$(url_host_port "$url" 2>/dev/null)" || continue
+        host="${hp% *}"; port="${hp##* }"
+        [[ -n "$host" && -n "$port" ]] || continue
+        if grep -qxF "$host $port" "$seen" 2>/dev/null; then continue; fi
+        printf '%s %s\n' "$host" "$port" >> "$seen"
+        if quarantine_blocked "$host" "$port" "" 2>/dev/null; then continue; fi
+        if [[ "$validate" == "1" ]]; then
+            attempts=$((attempts + 1))
+            if (( attempts > maxattempts )); then break; fi
+            node_probe_ok "$url" "$((got + 1))" || continue
+        fi
+        d="$work/node_$((got + 1))"; mkdir -p "$d"
+        uri_to_xray "$url" "$d" >/dev/null 2>&1 || continue
+        python3 - "$d/config.json" "$((got + 1))" "$prefix" >> "$nd" <<'POOLOB' || continue
+import json
+import sys
+
+ob = json.load(open(sys.argv[1], encoding="utf-8"))["outbounds"][0]
+ob["tag"] = sys.argv[3] + sys.argv[2]
+print(json.dumps(ob))
+POOLOB
+        got=$((got + 1))
+    done < "$pool"
+    if (( got == 0 )); then
+        err "balanced: нет валидных нод в подписке"
+        return 1
+    fi
+    python3 - "$nd" "$out" <<'POOLARR'
+import json
+import sys
+
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+json.dump(rows, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
+POOLARR
+    log "balanced: собрано нод: $got"
+    return 0
+}
+
+emit_balanced_config() {
+    local nodes_file="$1" tmp="$2"
+    [[ -r "$nodes_file" ]] || { err "balanced: нет файла нод $nodes_file"; return 1; }
+    local strategy probe interval
+    strategy="$(balance_strategy)"
+    probe="${OCVPN_BALANCE_PROBE_URL:-https://api.opencode.ai}"
+    interval="${OCVPN_BALANCE_PROBE_INTERVAL:-30s}"
+    mkdir -p "$tmp" || return 1
+    python3 - "$nodes_file" "$tmp/config.json" "$strategy" "$probe" "$interval" "$SOCKS_PORT" "$HTTP_PORT" "$REDIRECT_PORT" "${OCVPN_API_PORT:-10085}" <<'BALPY'
+import json
+import sys
+
+nodes_file, out, strategy, probe, interval, socks, http, red, api = sys.argv[1:10]
+try:
+    nodes = json.load(open(nodes_file, encoding="utf-8"))
+except Exception:
+    sys.exit("emit_balanced_config: bad nodes json")
+if not isinstance(nodes, list) or not nodes:
+    sys.exit("emit_balanced_config: no nodes")
+
+private = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+           "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
+           "224.0.0.0/4", "240.0.0.0/4", "::1/128", "fc00::/7", "fe80::/10"]
+cfg = {
+    "log": {"loglevel": "warning"},
+    "api": {"tag": "api", "services": ["HandlerService", "RoutingService"]},
+    "inbounds": [
+        {"tag": "socks", "port": int(socks), "listen": "127.0.0.1", "protocol": "socks",
+         "settings": {"auth": "noauth", "udp": True}},
+        {"tag": "http", "port": int(http), "listen": "127.0.0.1", "protocol": "http"},
+        {"tag": "transparent", "port": int(red), "listen": "0.0.0.0",
+         "protocol": "dokodemo-door",
+         "settings": {"network": "tcp", "followRedirect": True},
+         "sniffing": {"enabled": True, "destOverride": ["http", "tls"]}},
+        {"tag": "api", "port": int(api), "listen": "127.0.0.1",
+         "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"}},
+    ],
+    "outbounds": nodes + [{"tag": "direct", "protocol": "freedom"}],
+    "burstObservatory": {
+        "subjectSelector": ["node-"],
+        "pingConfig": {"destination": probe, "interval": interval, "timeout": "5s",
+                       "httpMethod": "HEAD"},
+    },
+    "routing": {
+        "domainStrategy": "AsIs",
+        "balancers": [
+            {"tag": "balanced", "selector": ["node-"],
+             "strategy": {"type": strategy}},
+        ],
+        "rules": [
+            {"type": "field", "inboundTag": ["api"], "outboundTag": "api"},
+            {"type": "field", "outboundTag": "direct", "ip": private},
+            {"type": "field", "network": "tcp,udp", "balancerTag": "balanced"},
+        ],
+    },
+}
+json.dump(cfg, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+BALPY
+}
+
+parse_pinned_subs() {
+    local file="$1"
+    [[ -r "$file" ]] || { err "telegram: нет файла $file"; return 1; }
+    python3 - "$file" <<'TGPY'
+import json
+import re
+import sys
+
+try:
+    doc = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit("parse_pinned_subs: bad json")
+
+pm = ((doc.get("result") or {}).get("pinned_message")) or doc.get("pinned_message") or {}
+rich = pm.get("rich_message") or {}
+pat = re.compile(r'(?:vless|vmess|trojan|ss|socks5h|socks5|socks|https?)://[^\s<>"\']+')
+out = []
+
+
+def walk(node):
+    if isinstance(node, dict):
+        for value in node.values():
+            walk(value)
+    elif isinstance(node, list):
+        for item in node:
+            walk(item)
+    elif isinstance(node, str):
+        for url in pat.findall(node):
+            url = url.rstrip(".,;)]}\'\"")
+            if url and url not in out:
+                out.append(url)
+
+
+walk(rich)
+sys.stdout.write("\n".join(out))
+TGPY
 }
 
 vless_to_xray() {
@@ -1995,6 +2195,13 @@ activate_current() {
 ROTATING=0
 rotate_now() {
     [[ "$ROTATING" == "1" ]] && { warn "Ротация уже идёт, пропускаю"; return 0; }
+    if [[ "${OCVPN_BALANCED_ACTIVE:-0}" == "1" ]]; then
+        ROTATING=1
+        log "ротация (balanced): пересобираю пул"
+        rebuild_balanced_pool || warn "balanced: ротация не удалась, старый пул мог остаться"
+        ROTATING=0
+        return 0
+    fi
     [[ -z "${ACTIVE_HOST:-}" ]] && return 0  # ещё не подключены — нечего ротировать
     ROTATING=1
     local reason hours old_pid old_ip old_host old_port
@@ -2090,6 +2297,261 @@ supervise() {
         log "  туннель мёртв — меняю ключ"
         rotate_now || true
     done
+}
+
+_ocvpn_env_get() {
+    local key="$1" file="$2"
+    [[ -r "$file" ]] || return 1
+    sed -n "s/^${key}=//p" "$file" | head -1
+}
+
+tg_fetch_pinned() {
+    local token="${OCVPN_TELEGRAM_BOT_TOKEN:-}" chat="${OCVPN_TELEGRAM_CHANNEL:-}" v
+    v="$(_ocvpn_env_get OCVPN_TELEGRAM_CHANNEL /etc/ocvpn/telegram.env 2>/dev/null || true)"
+    [[ -n "$v" ]] && chat="$v"
+    v="$(_ocvpn_env_get OCVPN_TELEGRAM_BOT_TOKEN /etc/ocvpn/telegram.env 2>/dev/null || true)"
+    [[ -n "$v" ]] && token="$v"
+    [[ -z "$token" && -r /etc/ocvpn/telegram-bot-token ]] && token="$(cat /etc/ocvpn/telegram-bot-token)"
+    [[ -n "$token" && -n "$chat" ]] || return 1
+    local out="$TMPDIR/tg_chat.json" p
+    if curl -s --max-time 20 --get "https://api.telegram.org/bot${token}/getChat" --data-urlencode "chat_id=$chat" -o "$out" 2>/dev/null && grep -q '"ok":true' "$out"; then
+        return 0
+    fi
+    for p in "socks5h://127.0.0.1:$SOCKS_PORT" "http://127.0.0.1:$HTTP_PORT"; do
+        if curl -s --max-time 20 --proxy "$p" --get "https://api.telegram.org/bot${token}/getChat" --data-urlencode "chat_id=$chat" -o "$out" 2>/dev/null && grep -q '"ok":true' "$out"; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+tg_update_dynamic_subs() {
+    tg_fetch_pinned || return 1
+    local urls="" nh hf="$OCVPN_STATE_DIR/tg_pinned.hash"
+    urls="$(parse_pinned_subs "$TMPDIR/tg_chat.json" 2>/dev/null)" || return 1
+    [[ -n "$urls" ]] || return 1
+    nh="$(printf '%s' "$urls" | md5sum | awk '{print $1}')"
+    if [[ -f "$hf" && "$(cat "$hf" 2>/dev/null)" == "$nh" ]]; then
+        return 2
+    fi
+    mkdir -p "$OCVPN_STATE_DIR"
+    printf '%s\n' "$urls" > "$OCVPN_STATE_DIR/dynamic_subs"
+    printf '%s' "$nh" > "$hf"
+    return 0
+}
+
+fetch_subs_url() {
+    local url="$1" b
+    b="$(mktemp "$TMPDIR/suburl.XXXXXX")" || return 1
+    if ! curl -fsSL --connect-timeout 8 --max-time 25 "$url" -o "$b" 2>/dev/null; then
+        curl -fsSL --connect-timeout 8 --max-time 25 --proxy "socks5h://127.0.0.1:$SOCKS_PORT" "$url" -o "$b" 2>/dev/null \
+        || curl -fsSL --connect-timeout 8 --max-time 25 --proxy "http://127.0.0.1:$HTTP_PORT" "$url" -o "$b" 2>/dev/null \
+        || { rm -f "$b"; return 1; }
+    fi
+    if grep -qE "$SUPPORTED_RE" "$b"; then cat "$b"
+    elif base64 -d < "$b" 2>/dev/null | grep -qE "$SUPPORTED_RE"; then base64 -d < "$b"
+    fi
+    rm -f "$b"
+    return 0
+}
+
+merge_dynamic_subs() {
+    local f="$OCVPN_STATE_DIR/dynamic_subs" u
+    [[ -s "$f" ]] || return 0
+    while IFS= read -r u; do
+        [[ -z "$u" ]] && continue
+        fetch_subs_url "$u" >> "$SUBS_FILE" 2>/dev/null || true
+    done < "$f"
+    if [[ -s "$SUBS_FILE" ]]; then
+        sed -e 's/\r$//' "$SUBS_FILE" | grep -E "$SUPPORTED_RE" | sort -u > "$SUBS_FILE.u" || true
+        [[ -s "$SUBS_FILE.u" ]] && mv "$SUBS_FILE.u" "$SUBS_FILE"
+    fi
+    return 0
+}
+
+self_update_check() {
+    [[ -n "${OCVPN_NO_UPDATE_CHECK:-}" ]] && return 1
+    local latest
+    latest="$(gh_latest_version_cached "${OCVPN_REPO:-OTumanov/ocvpn}")"
+    [[ -n "$latest" ]] || return 1
+    _ver_gt "$latest" "$OCVPN_VERSION" || return 1
+    do_update
+}
+
+xray_api() {
+    local cmd="$1"; shift
+    "$XRAY_BIN" api "$cmd" --server="127.0.0.1:${OCVPN_API_PORT:-10085}" "$@" >/dev/null 2>&1
+}
+
+api_available() {
+    xray_api lso
+}
+
+api_add_nodes() {
+    local nodes="$1" tmpf
+    tmpf="$(mktemp "$TMPDIR/api_add.XXXXXX")" || return 1
+    python3 - "$nodes" "$tmpf" <<'APIADD'
+import json
+import sys
+
+nodes = json.load(open(sys.argv[1], encoding="utf-8"))
+json.dump({"outbounds": nodes}, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
+APIADD
+    xray_api ado "$tmpf"
+    local rc=$?
+    rm -f "$tmpf"
+    return "$rc"
+}
+
+api_remove_tags() {
+    [[ $# -gt 0 ]] || return 0
+    xray_api rmo "$@"
+}
+
+api_swap_pool() {
+    local new_nodes="$1" outdir="$2" t
+    local -a old=()
+    if [[ -r "$outdir/nodes.json" ]]; then
+        while IFS= read -r t; do [[ -n "$t" ]] && old+=("$t"); done \
+            < <(python3 -c "import json;print('\n'.join(o.get('tag','') for o in json.load(open('$outdir/nodes.json'))))" 2>/dev/null)
+    fi
+    api_add_nodes "$new_nodes" || return 1
+    sleep "${OCVPN_API_SWAP_WAIT:-5}"
+    if [[ ${#old[@]} -gt 0 ]]; then
+        api_remove_tags "${old[@]}" || true
+    fi
+    mv "$new_nodes" "$outdir/nodes.json"
+    return 0
+}
+
+rebuild_balanced_pool() {
+    log "balanced: пересобираю пул…"
+    fetch_subscription || return 1
+    merge_dynamic_subs
+    local n outdir gen
+    n="$(balance_pool_size)"
+    outdir="$TMPDIR/balanced"; mkdir -p "$outdir" || return 1
+    if [[ "${OCVPN_ZERO_GAP:-0}" != "0" ]] && [[ "$(balance_strategy)" == "roundRobin" ]] && api_available; then
+        gen="node-$(date +%s)-"
+        if OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.new.json" "$n" "$gen" \
+            && api_swap_pool "$outdir/nodes.new.json" "$outdir"; then
+            ACTIVE_LABEL="balanced-$n"; ACTIVE_HOST="balancer"; ACTIVE_PORT="$REDIRECT_PORT"; ACTIVE_EXIT_IP=""
+            log "balanced: пул заменён через API (zero-gap)"
+            reset_opencode_conns
+            return 0
+        fi
+        warn "balanced: API-swap не удался — рестарт xray"
+    fi
+    OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.json" "$n" || return 1
+    emit_balanced_config "$outdir/nodes.json" "$outdir" || return 1
+    if [[ -n "${XRAY_PID:-}" ]] && kill -0 "$XRAY_PID" 2>/dev/null; then
+        kill "$XRAY_PID" 2>/dev/null || true
+        wait "$XRAY_PID" 2>/dev/null || true
+    fi
+    "$XRAY_BIN" run -c "$outdir/config.json" &>/dev/null &
+    XRAY_PID=$!
+    sleep 2
+    kill -0 "$XRAY_PID" 2>/dev/null || return 1
+    ACTIVE_LABEL="balanced-$n"; ACTIVE_HOST="balancer"; ACTIVE_PORT="$REDIRECT_PORT"; ACTIVE_EXIT_IP=""
+    reset_opencode_conns
+    return 0
+}
+
+balanced_tick() {
+    local now="$1" ltg="${LAST_TG:-0}" lsub="${LAST_SUBS:-0}" lup="${LAST_UPD:-0}"
+    local tg="${OCVPN_TELEGRAM_POLL:-600}" subsr="${OCVPN_SUBS_REFRESH:-1800}"
+    local upd="${OCVPN_SELF_UPDATE:-86400}" trc rc=0
+    if (( now - ltg >= tg )); then
+        ltg="$now"
+        tg_update_dynamic_subs; trc=$?
+        if [[ $trc -eq 0 ]]; then
+            log "telegram: подписки изменились — пересборка"
+            rebuild_balanced_pool || warn "balanced: пересборка не удалась, старый пул работает"
+            lsub="$now"
+        fi
+    fi
+    if (( now - lsub >= subsr )); then
+        lsub="$now"
+        rebuild_balanced_pool || warn "balanced: плановая пересборка не удалась"
+    fi
+    if (( now - lup >= upd )); then
+        lup="$now"
+        if self_update_check; then rc=2; fi
+    fi
+    LAST_TG="$ltg"; LAST_SUBS="$lsub"; LAST_UPD="$lup"
+    return "$rc"
+}
+
+maybe_reexec_on_update() {
+    [[ "${1:-0}" -eq 2 ]] || return 0
+    log "self-update: перезапуск обновлённой версии"
+    exec "$(_self_path)" --balanced
+}
+
+supervise_balanced() {
+    local tick="${OCVPN_TICK:-5}" now rc
+    LAST_TG="$(date +%s)"; LAST_SUBS="$LAST_TG"; LAST_UPD="$LAST_TG"
+    while true; do
+        if ! kill -0 "$XRAY_PID" 2>/dev/null; then
+            err "xray (pid $XRAY_PID) завершился. Выход — перезапустит systemd."
+            return 1
+        fi
+        now="$(date +%s)"
+        balanced_tick "$now"; rc=$?
+        maybe_reexec_on_update "$rc"
+        sleep "$tick"
+    done
+}
+
+start_watch_if_enabled() {
+    [[ "${OCVPN_ENABLE_WATCH:-0}" == "1" ]] || return 0
+    if [[ -f "$WATCH_PIDFILE" ]] && kill -0 "$(cat "$WATCH_PIDFILE" 2>/dev/null)" 2>/dev/null; then
+        return 0
+    fi
+    _spawn "$OCVPN_LOG" "$0" --watch --user-home "${OCVPN_USER_HOME:-$HOME}"
+    log "вотчдог запущен"
+    return 0
+}
+
+run_balanced() {
+    local n outdir nodes code ok=0 i
+    n="$(balance_pool_size)"
+    outdir="$TMPDIR/balanced"
+    rm -rf "$outdir"; mkdir -p "$outdir" || return 1
+    tg_update_dynamic_subs >/dev/null 2>&1 || true
+    merge_dynamic_subs
+    log "balanced: собираю пул до $n нод (валидация по probe)…"
+    OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.json" "$n" || return 1
+    nodes="$(python3 -c "import json;print(len(json.load(open('$outdir/nodes.json'))))" 2>/dev/null || echo '?')"
+    log "balanced: нод в конфиге: $nodes"
+    emit_balanced_config "$outdir/nodes.json" "$outdir" || return 1
+    "$XRAY_BIN" run -c "$outdir/config.json" &>/dev/null &
+    XRAY_PID=$!
+    sleep 2
+    if ! kill -0 "$XRAY_PID" 2>/dev/null; then
+        err "balanced: xray не стартовал"
+        return 1
+    fi
+    for ((i = 1; i <= 15; i++)); do
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --proxy "socks5h://127.0.0.1:$SOCKS_PORT" "${OCVPN_BALANCE_PROBE_URL:-https://api.opencode.ai}" 2>/dev/null || true)
+        if [[ -n "$code" && "$code" != "000" ]]; then ok=1; break; fi
+        sleep 2
+    done
+    if (( ok == 0 )); then
+        err "balanced: probe недоступен (000) — откат на одиночный ключ"
+        kill "$XRAY_PID" 2>/dev/null || true
+        wait "$XRAY_PID" 2>/dev/null || true
+        return 1
+    fi
+    log "balanced: probe HTTP $code — активирую балансер ($n нод)"
+    ACTIVE_LABEL="balanced-$n"
+    ACTIVE_HOST="balancer"
+    ACTIVE_PORT="$REDIRECT_PORT"
+    ACTIVE_EXIT_IP=""
+    activate_current || return 1
+    export OCVPN_BALANCED_ACTIVE=1
+    start_watch_if_enabled
+    supervise_balanced
 }
 
 # --restart: прибить держателя (если есть) и поднять свежий ключ В ФОНЕ.
@@ -2779,6 +3241,13 @@ maybe_elevate() {
 }
 
 main() {
+    local _a
+    for _a in "$@"; do
+        case "$_a" in
+            --balanced) OCVPN_BALANCE=1 ;;
+            --single) OCVPN_BALANCE=0 ;;
+        esac
+    done
     # --subs <url|файл> в любом месте командной строки: разовый источник ключей
     # для этого запуска/рестарта (фоновым потомкам достаётся через export).
     parse_subs_flag "$@"
@@ -2899,6 +3368,13 @@ main() {
     stop_all
     _macos_check_port443 || exit 1
 
+    if [[ "${OCVPN_BALANCE:-1}" != "0" ]]; then
+        if run_balanced; then
+            exit 0
+        fi
+        warn "balanced: откат на одиночный ключ"
+    fi
+
     if ! pick_working_key ""; then
         err "Все кандидаты не сработали. Запусти ещё раз — будут другие случайные."
         exit 1
@@ -2907,6 +3383,7 @@ main() {
     # Держим xray: USR1-ротация уже armed (trap rotate_now), дальше supervise.
     # На выходе cleanup снимет маршруты, т.к. xray уже будет мёртв
     # и REDIRECT-правила стали бы чёрной дырой.
+    start_watch_if_enabled
     supervise
 }
 
