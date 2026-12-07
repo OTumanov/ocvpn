@@ -38,7 +38,7 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.5.6"
+OCVPN_VERSION="1.6.0"
 # Linux (iptables REDIRECT) или macOS (pf rdr). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
@@ -681,6 +681,29 @@ balance_pool_size() {
     printf '%s' "$n"
 }
 
+node_probe_ok() {
+    local url="$1" i="${2:-1}"
+    local sp=$((24000 + i % 900))
+    local hp=$((25000 + i % 900))
+    local rp=$((26000 + i % 900))
+    local d="$TMPDIR/probe_$i"
+    rm -rf "$d"; mkdir -p "$d" || return 1
+    SOCKS_PORT="$sp" HTTP_PORT="$hp" REDIRECT_PORT="$rp" uri_to_xray "$url" "$d" >/dev/null 2>&1 || return 1
+    SOCKS_PORT="$sp" HTTP_PORT="$hp" REDIRECT_PORT="$rp" "$XRAY_BIN" run -c "$d/config.json" >/dev/null 2>&1 &
+    local pid=$!
+    sleep 1
+    if ! kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+        return 1
+    fi
+    local code
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --proxy "socks5h://127.0.0.1:$sp" "${OCVPN_BALANCE_PROBE_URL:-https://api.opencode.ai}" 2>/dev/null || true)
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    [[ -n "$code" && "$code" != "000" ]] && return 0
+    return 1
+}
+
 build_balanced_nodes() {
     local subs_file="$1" out="$2" n="${3:-}"
     [[ -r "$subs_file" ]] || { err "balanced: нет файла подписок $subs_file"; return 1; }
@@ -690,7 +713,15 @@ build_balanced_nodes() {
     rm -rf "$work"; mkdir -p "$work" || return 1
     local seen="$work/seen"; : > "$seen"
     local nd="$work/nodes.ndjson"; : > "$nd"
-    local got=0 url hp host port d
+    local validate="${OCVPN_BALANCE_VALIDATE:-0}"
+    local got=0 url hp host port d attempts=0 maxattempts
+    maxattempts=$((n * 5))
+    local pool="$work/pool.txt"
+    if [[ "$validate" == "1" ]]; then
+        candidate_pool "$subs_file" | shuffle > "$pool"
+    else
+        candidate_pool "$subs_file" > "$pool"
+    fi
     while IFS= read -r url; do
         [[ -z "$url" ]] && continue
         if (( got >= n )); then break; fi
@@ -700,6 +731,11 @@ build_balanced_nodes() {
         if grep -qxF "$host $port" "$seen" 2>/dev/null; then continue; fi
         printf '%s %s\n' "$host" "$port" >> "$seen"
         if quarantine_blocked "$host" "$port" "" 2>/dev/null; then continue; fi
+        if [[ "$validate" == "1" ]]; then
+            attempts=$((attempts + 1))
+            if (( attempts > maxattempts )); then break; fi
+            node_probe_ok "$url" "$((got + 1))" || continue
+        fi
         d="$work/node_$((got + 1))"; mkdir -p "$d"
         uri_to_xray "$url" "$d" >/dev/null 2>&1 || continue
         python3 - "$d/config.json" "$((got + 1))" >> "$nd" <<'POOLOB' || continue
@@ -711,7 +747,7 @@ ob["tag"] = "node-" + sys.argv[2]
 print(json.dumps(ob))
 POOLOB
         got=$((got + 1))
-    done < <(candidate_pool "$subs_file")
+    done < "$pool"
     if (( got == 0 )); then
         err "balanced: нет валидных нод в подписке"
         return 1
@@ -2028,6 +2064,43 @@ supervise() {
     done
 }
 
+run_balanced() {
+    local n outdir nodes code ok=0 i
+    n="$(balance_pool_size)"
+    outdir="$TMPDIR/balanced"
+    rm -rf "$outdir"; mkdir -p "$outdir" || return 1
+    log "balanced: собираю пул до $n нод (валидация по probe)…"
+    OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.json" "$n" || return 1
+    nodes="$(python3 -c "import json;print(len(json.load(open('$outdir/nodes.json'))))" 2>/dev/null || echo '?')"
+    log "balanced: нод в конфиге: $nodes"
+    emit_balanced_config "$outdir/nodes.json" "$outdir" || return 1
+    "$XRAY_BIN" run -c "$outdir/config.json" &>/dev/null &
+    XRAY_PID=$!
+    sleep 2
+    if ! kill -0 "$XRAY_PID" 2>/dev/null; then
+        err "balanced: xray не стартовал"
+        return 1
+    fi
+    for ((i = 1; i <= 15; i++)); do
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --proxy "socks5h://127.0.0.1:$SOCKS_PORT" "${OCVPN_BALANCE_PROBE_URL:-https://api.opencode.ai}" 2>/dev/null || true)
+        if [[ -n "$code" && "$code" != "000" ]]; then ok=1; break; fi
+        sleep 2
+    done
+    if (( ok == 0 )); then
+        err "balanced: probe недоступен (000) — откат на одиночный ключ"
+        kill "$XRAY_PID" 2>/dev/null || true
+        wait "$XRAY_PID" 2>/dev/null || true
+        return 1
+    fi
+    log "balanced: probe HTTP $code — активирую балансер ($n нод)"
+    ACTIVE_LABEL="balanced-$n"
+    ACTIVE_HOST="balancer"
+    ACTIVE_PORT="$REDIRECT_PORT"
+    ACTIVE_EXIT_IP=""
+    activate_current || return 1
+    supervise
+}
+
 # --restart: прибить держателя (если есть) и поднять свежий ключ В ФОНЕ.
 # В терминал — пара строк, весь подбор — в $OCVPN_LOG.
 do_restart() {
@@ -2709,6 +2782,13 @@ maybe_elevate() {
 }
 
 main() {
+    local _a
+    for _a in "$@"; do
+        case "$_a" in
+            --balanced) OCVPN_BALANCE=1 ;;
+            --single) OCVPN_BALANCE=0 ;;
+        esac
+    done
     # --subs <url|файл> в любом месте командной строки: разовый источник ключей
     # для этого запуска/рестарта (фоновым потомкам достаётся через export).
     parse_subs_flag "$@"
@@ -2824,6 +2904,13 @@ main() {
 
     # Singleton: гасим прошлые держатели/xray/вотчдоги, чтобы не плодить дубли.
     stop_all
+
+    if [[ "${OCVPN_BALANCE:-1}" != "0" ]]; then
+        if run_balanced; then
+            exit 0
+        fi
+        warn "balanced: откат на одиночный ключ"
+    fi
 
     if ! pick_working_key ""; then
         err "Все кандидаты не сработали. Запусти ещё раз — будут другие случайные."

@@ -58,4 +58,31 @@ d7="$(mk)"; seed "$d7/subs.txt"; { cat "$d7/subs.txt"; echo 'vless://bad'; } > "
 build_balanced_nodes "$d7/s.txt" "$d7/nodes.json" 5 >/dev/null 2>&1
 check "pool: битый ключ пропущен" "5" "$(jget "$d7/nodes.json" "len(d)")"
 
+# node_probe_ok: мёртвый xray -> 1
+XRAY_BIN=/bin/false node_probe_ok "vless://11111111-1111-1111-1111-111111111111@h9.example:443?security=tls&sni=h9.example&type=tcp#x" 1 >/dev/null 2>&1
+check "pool: node_probe мёртвая -> 1" "1" "$?"
+
+# node_probe_ok: живой (фейковый xray спит, curl отдаёт 204) -> 0
+cat > "$WORK/fake-xray" <<'EOF'
+#!/usr/bin/env bash
+sleep 5
+EOF
+chmod +x "$WORK/fake-xray"
+curl() { printf '204'; }
+XRAY_BIN="$WORK/fake-xray" node_probe_ok "vless://11111111-1111-1111-1111-111111111111@h9.example:443?security=tls&sni=h9.example&type=tcp#x" 2 >/dev/null 2>&1
+check "pool: node_probe живая -> 0" "0" "$?"
+
+# node_probe_ok: xray жив, но probe 000 -> 1
+curl() { printf '000'; }
+XRAY_BIN="$WORK/fake-xray" node_probe_ok "vless://11111111-1111-1111-1111-111111111111@h9.example:443?security=tls&sni=h9.example&type=tcp#x" 3 >/dev/null 2>&1
+check "pool: node_probe 000 -> 1" "1" "$?"
+
+# валидация: в пул попадают только прошедшие node_probe_ok
+d8="$(mk)"; seed "$d8/subs.txt"
+shuffle() { cat; }
+node_probe_ok() { [[ "$1" == *h1* || "$1" == *h3* || "$1" == *h5* ]]; }
+OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$d8/subs.txt" "$d8/nodes.json" 5 >/dev/null 2>&1
+check "pool: валидация оставляет живые" "3" "$(jget "$d8/nodes.json" "len(d)")"
+check "pool: валидация теги" "node-1,node-2,node-3" "$(jget "$d8/nodes.json" "','.join(o['tag'] for o in d)")"
+
 finish
