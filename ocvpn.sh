@@ -2207,6 +2207,16 @@ supervise_balanced() {
     done
 }
 
+start_watch_if_enabled() {
+    [[ "${OCVPN_ENABLE_WATCH:-0}" == "1" ]] || return 0
+    if [[ -f "$WATCH_PIDFILE" ]] && kill -0 "$(cat "$WATCH_PIDFILE" 2>/dev/null)" 2>/dev/null; then
+        return 0
+    fi
+    _spawn "$OCVPN_LOG" "$0" --watch --user-home "${OCVPN_USER_HOME:-$HOME}"
+    log "вотчдог запущен"
+    return 0
+}
+
 run_balanced() {
     local n outdir nodes code ok=0 i
     n="$(balance_pool_size)"
@@ -2244,6 +2254,7 @@ run_balanced() {
     ACTIVE_EXIT_IP=""
     activate_current || return 1
     export OCVPN_BALANCED_ACTIVE=1
+    start_watch_if_enabled
     supervise_balanced
 }
 
@@ -3066,6 +3077,7 @@ main() {
     # Держим xray: USR1-ротация уже armed (trap rotate_now), дальше supervise.
     # На выходе cleanup снимет маршруты, т.к. xray уже будет мёртв
     # и REDIRECT-правила стали бы чёрной дырой.
+    start_watch_if_enabled
     supervise
 }
 

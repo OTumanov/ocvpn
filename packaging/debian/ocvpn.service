@@ -5,6 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+Environment=OCVPN_ENABLE_WATCH=1
 ExecStart=/usr/local/bin/ocvpn
 ExecStop=/usr/local/bin/ocvpn --cleanup
 Restart=on-failure
