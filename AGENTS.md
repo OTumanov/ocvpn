@@ -1,88 +1,168 @@
-# AGENTS.md — как агенту установить ocvpn
+# AGENTS.md — как агенту установить и обслуживать ocvpn (v1.6.0)
 
 Этот репозиторий — **ocvpn**: прозрачный VPN, который заворачивает через туннель
 ТОЛЬКО трафик к эндпоинтам opencode и провайдеров моделей (opencode.ai,
-openrouter.ai, chatgpt/openai, gemini, grok, …). Остальной хост не трогается.
+openrouter.ai, chatgpt/openai, gemini, grok, nvidia, …). Остальной хост не
+трогается.
 
-Если пользователь просит «поставить ocvpn», «сделать VPN для opencode» или
-«настроить обход», действуй по этому файлу. Репозиторий:
-`https://github.com/OTumanov/ocvpn`.
+Начиная с **1.6.0** по умолчанию работает **сбалансированный демон**: пул 3–7
+валидированных нод, `leastPing`, сам обновляет подписки (включая закреплённое
+сообщение Telegram), сам обновляется и держит вотчдог лимитов.
 
-## 0. Сначала проверь окружение (не запускай интерактивный sudo!)
+Репозиторий: `https://github.com/OTumanov/ocvpn`.
+
+## 0. Проверь окружение (никакого интерактивного sudo!)
+
 ```sh
 uname -s                 # Linux | Darwin
 id -u                    # 0 = root
 command -v systemctl
-command -v opencode      # opencode уже стоит?
+command -v opencode
+command -v curl python3
 ```
-Правило прав: если `id -u` = 0 — работай напрямую; иначе проверь `sudo -n true`
-(passwordless). Если и того нет — выполни только read-only команды и передай
-пользователю инструкции, интерактивный `sudo` не вызывай (зависнет).
+
+Права: если `id -u` = 0 — работай напрямую; иначе `sudo -n true` (passwordless).
+Если прав нет — только read-only команды + инструкции пользователю. Интерактивный
+`sudo` не вызывай (зависнет).
 
 ## 1. Установка
 
-### Linux (Debian/Ubuntu, systemd)
-```sh
-sudo dpkg -i dist/ocvpn-*-all.deb      # или собери: bash packaging/debian/build.sh
-sudo systemctl enable --now ocvpn      # запустить сервис
-```
-`postinst` сам:
-- включит сервис (но не стартует, чтобы не конфликтовать с ручным запуском);
-- поставит команду `/ocvpn` в конфиг opencode;
-- предложит установить opencode, если его нет.
+### Linux (Debian/Ubuntu, systemd) — из GitHub Release (рекомендуется)
 
-### macOS
 ```sh
-sudo bash packaging/macos/install.sh
+gh release download v1.6.0 -R OTumanov/ocvpn --pattern 'ocvpn-*.deb'
+sudo dpkg -i ocvpn-1.6.0-all.deb
+sudo systemctl enable --now ocvpn
 ```
-Скрипт ставит CLI `/usr/local/bin/ocvpn`, GUI `/Applications/OCVPN.app`, plist и
-команду `/ocvpn` в opencode.
 
-### Из исходников без пакета
+Или прямой URL:
+
+```sh
+curl -L -o ocvpn-1.6.0-all.deb \
+  https://github.com/OTumanov/ocvpn/releases/download/v1.6.0/ocvpn-1.6.0-all.deb
+sudo dpkg -i ocvpn-1.6.0-all.deb
+sudo systemctl enable --now ocvpn
+```
+
+`postinst` включает сервис, ставит команду `/ocvpn` и предлагает поставить
+opencode. Юнит уже содержит `Environment=OCVPN_ENABLE_WATCH=1` и
+`Restart=on-failure`.
+
+### Из исходников
+
 ```sh
 sudo cp ocvpn.sh /usr/local/bin/ocvpn && sudo chmod 755 /usr/local/bin/ocvpn
 sudo ocvpn --install-opencode-command
-sudo ocvpn --ensure-opencode auto
+sudo systemctl enable --now ocvpn
 ```
 
-## 2. Подписка (иначе публичный fallback — чужой)
+### macOS (legacy)
+
 ```sh
-# пользовательская:
-printf '%s\n' '<URL-подписки>' > ~/.ocvpn-subs-url
-# системная (для сервиса под root):
+sudo bash packaging/macos/install.sh
+```
+
+## 2. Подписка (постоянная)
+
+Без своей подписки берётся встроенный публичный fallback (чужой). Своя:
+
+```sh
+# системная (для сервиса под root)
 sudo sh -c 'printf "%s\n" "<URL-подписки>" > /etc/ocvpn/subs-url && chmod 600 /etc/ocvpn/subs-url'
+# либо пользовательская
+printf '%s\n' "<URL-подписки>" > ~/.ocvpn-subs-url && chmod 600 ~/.ocvpn-subs-url
 ```
 
-## 3. Запуск и проверка
+## 3. Подписки из Telegram — ТОЛЬКО ЧТЕНИЕ
+
+Демон читает **закреплённое сообщение** канала (`getChat` → `pinned_message`),
+парсит ссылки на подписки и сливает с постоянной. Бот может использоваться
+**другим сервисом-публикатором**, поэтому:
+
+- **разрешено:** только `getChat` (read-only);
+- **запрещено:** `getUpdates`, `sendMessage`, `editMessage`, `setWebhook` — это
+  ломает публикующий сервис/съедает offset.
+
 ```sh
-sudo systemctl start ocvpn          # Linux
-ocvpn --status                      # состояние, exit IP, источник подписки
-ocvpn --hosts                       # список доменов, идущих через VPN
+sudo sh -c 'printf "%s\n" "<BOT_TOKEN>" > /etc/ocvpn/telegram-bot-token && chmod 600 /etc/ocvpn/telegram-bot-token'
+sudo sh -c 'printf "%s\n" "OCVPN_TELEGRAM_CHANNEL=<CHANNEL_ID>" > /etc/ocvpn/telegram.env && chmod 600 /etc/ocvpn/telegram.env'
 ```
-Критерий успеха: `ocvpn --status` показывает живой xray и exit IP; трафик к
-эндпоинтам opencode идёт через VPN, остальной хост не затронут.
 
-## 4. Команда `/ocvpn` в opencode
-После установки в opencode доступна команда `/ocvpn` (меню): статус, смена IP,
-подписка, свои хосты (`--add-host`/`--rm-host`/`--hosts`), старт/стоп, очистка,
-обновление (`--update`). Она лежит в `~/.config/opencode/commands/ocvpn.md`.
+Токен/канал — **никогда** в git. Опрос — раз в 10 мин (`OCVPN_TELEGRAM_POLL`),
+по изменению хэша pinned. Если Telegram недоступен напрямую — идёт через
+SOCKS/ноды.
 
-## 5. Частые команды
+## 4. Запуск и проверка
+
 ```sh
-ocvpn                      # foreground: поднять VPN (Ctrl-C — стоп)
-ocvpn --daemon             # в фоне (лог: $HOME/.local/share/ocvpn/ocvpn.log)
-ocvpn --new-ip             # сменить exit IP
-ocvpn --add-host DOMAIN    # завести свой домен через VPN (сразу, если активно)
-ocvpn --rm-host DOMAIN     # убрать домен
-ocvpn --hosts              # список доменов
-ocvpn --cleanup            # снять маршруты и записи /etc/hosts
-ocvpn --update             # поставить последнюю версию из GitHub
+sudo systemctl enable --now ocvpn
+ocvpn --version                 # ocvpn 1.6.0
+ocvpn --status                  # ключ balanced-N, порты, маршруты, вотчдог
+ocvpn --hosts                   # домены через VPN
 ```
-При обычном запуске `ocvpn` сам проверяет новую версию и предлагает обновиться
-(отключить: `OCVPN_NO_UPDATE_CHECK=1`).
 
-## 6. Важно
-- Не вызывай интерактивный `sudo` — только `sudo -n` после проверки прав.
-- Тесты: `bash ocvpn-tests.sh` и `bash tests/coverage.sh` (порог покрытия 95%).
-- При смене IP на живом opencode без root соединения не переоткрываются —
-  попроси пользователя перезапустить opencode (закрыть и открыть).
+Критерий успеха (проверять фактически):
+
+```sh
+# целевой эндпоинт отвечает через балансер
+curl -s -o /dev/null -w '%{http_code}\n' --proxy socks5h://127.0.0.1:10808 https://api.opencode.ai   # 200
+# exit IP отличается от прямого
+curl -s --proxy socks5h://127.0.0.1:10808 https://api.ipify.org
+# в конфиге >=3 нод
+cfg=$(ls -t /tmp/opencode-vpn/*/balanced/config.json | head -1)
+python3 -c "import json;print(len(json.load(open('$cfg'))['outbounds'])-1)"
+```
+
+Лог: `/var/log/ocvpn.log`. Состояние: `~/.local/share/ocvpn/`.
+
+## 5. Команды
+
+```sh
+ocvpn                      # balanced foreground (Ctrl-C = стоп)
+ocvpn --single             # legacy: один ключ
+ocvpn --status             # состояние
+ocvpn --new-ip / --rotate  # сменить IP (balanced: пересборка пула)
+ocvpn --restart            # перезапуск
+ocvpn --update             # обновить из GitHub
+ocvpn --add-host D / --rm-host D / --hosts
+ocvpn --cleanup            # снять маршруты/hosts
+```
+
+## 6. Важно для агента
+
+- **Не вызывай интерактивный `sudo`** — только `sudo -n` после проверки прав.
+- **`stop_all` убивает по маскам `ocvpn --watch` и `ocvpn$`.** Не запускай
+  перезапуск из shell, чья командная строка содержит литерал `ocvpn --watch` или
+  заканчивается на `ocvpn`, иначе `stop_all` убьёт твой же процесс. Рестарт —
+  `systemctl restart ocvpn.service` (оканчивается на `.service`) или из отдельного
+  скрипта с нейтральной командной строкой. Не используй `pkill -f` с паттернами,
+  совпадающими с твоей командой.
+- **Balanced по умолчанию.** Если валидных нод <3 — безопасный откат на одиночный
+  ключ; не считай это ошибкой.
+- **Zero-gap** (`OCVPN_ZERO_GAP=1`) работает только со стратегией `roundRobin`
+  (observatory не мониторит динамически добавленные outbound'ы). По умолчанию —
+  короткий рестарт xray.
+- **Секреты** (`telegram-bot-token`, `telegram.env`, `subs-url`) — только в
+  `/etc/ocvpn/`, 0600, не в git.
+- **Тесты** не трогают рабочий VPN (`tests/lib.sh` всё мокает).
+
+## 7. Диагностика
+
+- `api.opencode.ai` = `000` → посмотри `/var/log/ocvpn.log`; проверь число нод;
+  при `<3` демон уйдёт в одиночный ключ. Перезапусти:
+  `sudo systemctl restart ocvpn.service`.
+- Нет `active.env`/ключ «нет активного» → демон ещё стартует (сборка пула) или упал;
+  смотри лог и `systemctl status ocvpn`.
+- «откат на одиночный ключ» → сеть/подписки недоступны; проверь
+  `/etc/ocvpn/subs-url` и прокси.
+- Telegram не читается → проверь токен/канал и что бот — участник канала.
+
+## 8. Тесты и сборка
+
+```sh
+bash ocvpn-tests.sh          # функциональные (моки)
+bash tests/coverage.sh       # покрытие + гейт 95%
+bash packaging/debian/build.sh 1.6.0
+```
+
+Для покрытия нужен bash ≥ 4.1.
