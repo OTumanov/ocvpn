@@ -12,7 +12,7 @@ sleep 30
 EOF
 chmod +x "$XRAY_BIN"
 
-build_balanced_nodes() { printf '[{"tag":"node-1","protocol":"freedom"}]' > "$2"; return 0; }
+build_balanced_nodes() { printf '[{"tag":"n1"},{"tag":"n2"},{"tag":"n3"}]' > "$2"; return 0; }
 emit_balanced_config() { mkdir -p "$2"; : > "$2/config.json"; return 0; }
 activate_current() { return 0; }
 supervise() { return 0; }

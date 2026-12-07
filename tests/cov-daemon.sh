@@ -25,7 +25,7 @@ XRAY_BIN="$WORK/fake-xray-rb"
 printf '#!/usr/bin/env bash\nsleep 30\n' > "$XRAY_BIN"; chmod +x "$XRAY_BIN"
 fetch_subscription() { return 0; }
 merge_dynamic_subs() { return 0; }
-build_balanced_nodes() { printf '[{"tag":"node-1"}]' > "$2"; return 0; }
+build_balanced_nodes() { printf '[{"tag":"n1"},{"tag":"n2"},{"tag":"n3"}]' > "$2"; return 0; }
 emit_balanced_config() { mkdir -p "$2"; : > "$2/config.json"; return 0; }
 reset_opencode_conns() { return 0; }
 sleep() { :; }
@@ -43,7 +43,7 @@ check "rebuild: build fail -> 1" "1" "$rc"
 command sleep 30 &
 LIVE=$!
 XRAY_PID=$LIVE
-build_balanced_nodes() { printf '[{"tag":"node-1"}]' > "$2"; return 0; }
+build_balanced_nodes() { printf '[{"tag":"n1"},{"tag":"n2"},{"tag":"n3"}]' > "$2"; return 0; }
 rebuild_balanced_pool >/dev/null 2>&1; rc=$?
 check "rebuild: ok with live old -> 0" "0" "$rc"
 kill -0 "$LIVE" 2>/dev/null; rc=$?
@@ -55,7 +55,7 @@ rebuild_balanced_pool() { rebuild_n=$((rebuild_n+1)); return 0; }
 tg_update_dynamic_subs() { return 2; }
 self_update_check() { return 1; }
 OCVPN_TELEGRAM_POLL=10; OCVPN_SUBS_REFRESH=1000; OCVPN_SELF_UPDATE=1000
-LAST_TG=0; LAST_SUBS=100; LAST_UPD=100
+BAL_INIT_MERGED=1; LAST_TG=0; LAST_SUBS=100; LAST_UPD=100
 balanced_tick 100; rc=$?
 check "tick: no-change -> 0" "0" "$rc"
 check "tick: no rebuild" "0" "$rebuild_n"
@@ -82,7 +82,7 @@ rebuild_n=0
 tg_update_dynamic_subs() { return 2; }
 self_update_check() { return 1; }
 OCVPN_TELEGRAM_POLL=1000; OCVPN_SUBS_REFRESH=10; OCVPN_SELF_UPDATE=1000
-LAST_TG=100; LAST_SUBS=0; LAST_UPD=100
+BAL_INIT_MERGED=1; LAST_TG=100; LAST_SUBS=0; LAST_UPD=100
 balanced_tick 100; rc=$?
 check "tick: subs refresh -> rebuild" "1" "$rebuild_n"
 

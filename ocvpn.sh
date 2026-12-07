@@ -2428,21 +2428,27 @@ rebuild_balanced_pool() {
     log "balanced: пересобираю пул…"
     fetch_subscription || return 1
     merge_dynamic_subs
-    local n outdir gen
+    local n outdir gen cnt
     n="$(balance_pool_size)"
     outdir="$TMPDIR/balanced"; mkdir -p "$outdir" || return 1
     if [[ "${OCVPN_ZERO_GAP:-0}" != "0" ]] && [[ "$(balance_strategy)" == "roundRobin" ]] && api_available; then
         gen="node-$(date +%s)-"
-        if OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.new.json" "$n" "$gen" \
-            && api_swap_pool "$outdir/nodes.new.json" "$outdir"; then
+        OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.new.json" "$n" "$gen" || true
+        cnt="$(python3 -c "import json;print(len(json.load(open('$outdir/nodes.new.json'))))" 2>/dev/null || echo 0)"
+        if [[ "$cnt" =~ ^[0-9]+$ ]] && (( cnt >= 3 )) && api_swap_pool "$outdir/nodes.new.json" "$outdir"; then
             ACTIVE_LABEL="balanced-$n"; ACTIVE_HOST="balancer"; ACTIVE_PORT="$REDIRECT_PORT"; ACTIVE_EXIT_IP=""
             log "balanced: пул заменён через API (zero-gap)"
             reset_opencode_conns
             return 0
         fi
-        warn "balanced: API-swap не удался — рестарт xray"
+        warn "balanced: API-swap не удался/мало нод — рестарт xray"
     fi
     OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.json" "$n" || return 1
+    cnt="$(python3 -c "import json;print(len(json.load(open('$outdir/nodes.json'))))" 2>/dev/null || echo 0)"
+    if [[ "$cnt" =~ ^[0-9]+$ ]] && (( cnt < 3 )); then
+        err "balanced: валидных нод < 3 — оставляю текущий пул"
+        return 1
+    fi
     emit_balanced_config "$outdir/nodes.json" "$outdir" || return 1
     if [[ -n "${XRAY_PID:-}" ]] && kill -0 "$XRAY_PID" 2>/dev/null; then
         kill "$XRAY_PID" 2>/dev/null || true
@@ -2464,10 +2470,11 @@ balanced_tick() {
     if (( now - ltg >= tg )); then
         ltg="$now"
         tg_update_dynamic_subs; trc=$?
-        if [[ $trc -eq 0 ]]; then
-            log "telegram: подписки изменились — пересборка"
+        if [[ $trc -eq 0 ]] || { [[ $trc -eq 2 ]] && [[ "${BAL_INIT_MERGED:-0}" == "0" ]]; }; then
+            log "telegram: обновление подписок — пересборка"
             rebuild_balanced_pool || warn "balanced: пересборка не удалась, старый пул работает"
             lsub="$now"
+            BAL_INIT_MERGED=1
         fi
     fi
     if (( now - lsub >= subsr )); then
@@ -2490,7 +2497,7 @@ maybe_reexec_on_update() {
 
 supervise_balanced() {
     local tick="${OCVPN_TICK:-5}" now rc
-    LAST_TG="$(date +%s)"; LAST_SUBS="$LAST_TG"; LAST_UPD="$LAST_TG"
+    LAST_TG=0; BAL_INIT_MERGED=0; LAST_SUBS="$(date +%s)"; LAST_UPD="$LAST_SUBS"
     while true; do
         if ! kill -0 "$XRAY_PID" 2>/dev/null; then
             err "xray (pid $XRAY_PID) завершился. Выход — перезапустит systemd."
@@ -2518,12 +2525,14 @@ run_balanced() {
     n="$(balance_pool_size)"
     outdir="$TMPDIR/balanced"
     rm -rf "$outdir"; mkdir -p "$outdir" || return 1
-    tg_update_dynamic_subs >/dev/null 2>&1 || true
-    merge_dynamic_subs
     log "balanced: собираю пул до $n нод (валидация по probe)…"
     OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.json" "$n" || return 1
     nodes="$(python3 -c "import json;print(len(json.load(open('$outdir/nodes.json'))))" 2>/dev/null || echo '?')"
     log "balanced: нод в конфиге: $nodes"
+    if [[ "$nodes" =~ ^[0-9]+$ ]] && (( nodes < 3 )); then
+        err "balanced: валидных нод < 3 — откат на одиночный ключ"
+        return 1
+    fi
     emit_balanced_config "$outdir/nodes.json" "$outdir" || return 1
     "$XRAY_BIN" run -c "$outdir/config.json" &>/dev/null &
     XRAY_PID=$!

@@ -47,7 +47,7 @@ check "api_swap: nodes.json заменён" "node-g-1" "$(jget "$out/nodes.json"
 fetch_subscription() { return 0; }
 merge_dynamic_subs() { return 0; }
 api_available() { return 0; }
-build_balanced_nodes() { printf '[{"tag":"node-g-9"}]' > "$2"; return 0; }
+build_balanced_nodes() { printf '[{"tag":"g1"},{"tag":"g2"},{"tag":"g3"}]' > "$2"; return 0; }
 api_swap_pool() { return 0; }
 reset_opencode_conns() { return 0; }
 XRAY_PID="ORIG"
