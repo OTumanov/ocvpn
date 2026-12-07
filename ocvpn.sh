@@ -714,7 +714,7 @@ build_balanced_nodes() {
     local seen="$work/seen"; : > "$seen"
     local nd="$work/nodes.ndjson"; : > "$nd"
     local validate="${OCVPN_BALANCE_VALIDATE:-0}"
-    local got=0 url hp host port d attempts=0 maxattempts
+    local got=0 url hp host port d attempts=0 maxattempts prefix="${4:-node-}"
     maxattempts=$((n * 5))
     local pool="$work/pool.txt"
     if [[ "$validate" == "1" ]]; then
@@ -738,12 +738,12 @@ build_balanced_nodes() {
         fi
         d="$work/node_$((got + 1))"; mkdir -p "$d"
         uri_to_xray "$url" "$d" >/dev/null 2>&1 || continue
-        python3 - "$d/config.json" "$((got + 1))" >> "$nd" <<'POOLOB' || continue
+        python3 - "$d/config.json" "$((got + 1))" "$prefix" >> "$nd" <<'POOLOB' || continue
 import json
 import sys
 
 ob = json.load(open(sys.argv[1], encoding="utf-8"))["outbounds"][0]
-ob["tag"] = "node-" + sys.argv[2]
+ob["tag"] = sys.argv[3] + sys.argv[2]
 print(json.dumps(ob))
 POOLOB
         got=$((got + 1))
@@ -771,11 +771,11 @@ emit_balanced_config() {
     probe="${OCVPN_BALANCE_PROBE_URL:-https://api.opencode.ai}"
     interval="${OCVPN_BALANCE_PROBE_INTERVAL:-30s}"
     mkdir -p "$tmp" || return 1
-    python3 - "$nodes_file" "$tmp/config.json" "$strategy" "$probe" "$interval" "$SOCKS_PORT" "$HTTP_PORT" "$REDIRECT_PORT" <<'BALPY'
+    python3 - "$nodes_file" "$tmp/config.json" "$strategy" "$probe" "$interval" "$SOCKS_PORT" "$HTTP_PORT" "$REDIRECT_PORT" "${OCVPN_API_PORT:-10085}" <<'BALPY'
 import json
 import sys
 
-nodes_file, out, strategy, probe, interval, socks, http, red = sys.argv[1:9]
+nodes_file, out, strategy, probe, interval, socks, http, red, api = sys.argv[1:10]
 try:
     nodes = json.load(open(nodes_file, encoding="utf-8"))
 except Exception:
@@ -788,6 +788,7 @@ private = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
            "224.0.0.0/4", "240.0.0.0/4", "::1/128", "fc00::/7", "fe80::/10"]
 cfg = {
     "log": {"loglevel": "warning"},
+    "api": {"tag": "api", "services": ["HandlerService", "RoutingService"]},
     "inbounds": [
         {"tag": "socks", "port": int(socks), "listen": "127.0.0.1", "protocol": "socks",
          "settings": {"auth": "noauth", "udp": True}},
@@ -796,6 +797,8 @@ cfg = {
          "protocol": "dokodemo-door",
          "settings": {"network": "tcp", "followRedirect": True},
          "sniffing": {"enabled": True, "destOverride": ["http", "tls"]}},
+        {"tag": "api", "port": int(api), "listen": "127.0.0.1",
+         "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"}},
     ],
     "outbounds": nodes + [{"tag": "direct", "protocol": "freedom"}],
     "burstObservatory": {
@@ -810,6 +813,7 @@ cfg = {
              "strategy": {"type": strategy}},
         ],
         "rules": [
+            {"type": "field", "inboundTag": ["api"], "outboundTag": "api"},
             {"type": "field", "outboundTag": "direct", "ip": private},
             {"type": "field", "network": "tcp,udp", "balancerTag": "balanced"},
         ],
@@ -2150,13 +2154,70 @@ self_update_check() {
     do_update
 }
 
+xray_api() {
+    local cmd="$1"; shift
+    "$XRAY_BIN" api "$cmd" --server="127.0.0.1:${OCVPN_API_PORT:-10085}" "$@" >/dev/null 2>&1
+}
+
+api_available() {
+    xray_api lso
+}
+
+api_add_nodes() {
+    local nodes="$1" tmpf
+    tmpf="$(mktemp "$TMPDIR/api_add.XXXXXX")" || return 1
+    python3 - "$nodes" "$tmpf" <<'APIADD'
+import json
+import sys
+
+nodes = json.load(open(sys.argv[1], encoding="utf-8"))
+json.dump({"outbounds": nodes}, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
+APIADD
+    xray_api ado "$tmpf"
+    local rc=$?
+    rm -f "$tmpf"
+    return "$rc"
+}
+
+api_remove_tags() {
+    [[ $# -gt 0 ]] || return 0
+    xray_api rmo "$@"
+}
+
+api_swap_pool() {
+    local new_nodes="$1" outdir="$2" t
+    local -a old=()
+    if [[ -r "$outdir/nodes.json" ]]; then
+        while IFS= read -r t; do [[ -n "$t" ]] && old+=("$t"); done \
+            < <(python3 -c "import json;print('\n'.join(o.get('tag','') for o in json.load(open('$outdir/nodes.json'))))" 2>/dev/null)
+    fi
+    api_add_nodes "$new_nodes" || return 1
+    sleep "${OCVPN_API_SWAP_WAIT:-5}"
+    if [[ ${#old[@]} -gt 0 ]]; then
+        api_remove_tags "${old[@]}" || true
+    fi
+    mv "$new_nodes" "$outdir/nodes.json"
+    return 0
+}
+
 rebuild_balanced_pool() {
     log "balanced: пересобираю пул…"
     fetch_subscription || return 1
     merge_dynamic_subs
-    local n outdir
+    local n outdir gen
     n="$(balance_pool_size)"
     outdir="$TMPDIR/balanced"; mkdir -p "$outdir" || return 1
+    if [[ "${OCVPN_ZERO_GAP:-0}" != "0" ]] && [[ "$(balance_strategy)" == "roundRobin" ]] && api_available; then
+        gen="node-$(date +%s)-"
+        if OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.new.json" "$n" "$gen" \
+            && api_swap_pool "$outdir/nodes.new.json" "$outdir"; then
+            ACTIVE_LABEL="balanced-$n"; ACTIVE_HOST="balancer"; ACTIVE_PORT="$REDIRECT_PORT"; ACTIVE_EXIT_IP=""
+            log "balanced: пул заменён через API (zero-gap)"
+            reset_opencode_conns
+            return 0
+        fi
+        warn "balanced: API-swap не удался — рестарт xray"
+    fi
     OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.json" "$n" || return 1
     emit_balanced_config "$outdir/nodes.json" "$outdir" || return 1
     if [[ -n "${XRAY_PID:-}" ]] && kill -0 "$XRAY_PID" 2>/dev/null; then

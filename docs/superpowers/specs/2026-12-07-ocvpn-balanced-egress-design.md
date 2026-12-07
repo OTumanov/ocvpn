@@ -141,6 +141,12 @@ Failover обеспечивает xray: `burstObservatory` метит ноды, 
 Xray HandlerService (AddOutbound/RemoveOutbound) для добавления/удаления нод
 на лету — полный zero-gap без рестарта при пополнении.
 
+**Ограничение B (проверено live):** `burstObservatory`/`leastPing` **не берёт**
+outbound'ы, добавленные через HandlerService, под health-контроль — после
+API-swap balancer выбирать нечего (`bi`: пустой Selects, трафик 000). Поэтому
+zero-gap через API включается **только** при `roundRobin` + `OCVPN_ZERO_GAP=1`;
+иначе (дефолт, `leastPing`) — пересборка с коротким рестартом xray.
+
 **Rate limit (выбрано C):** при лимите пересобираем весь пул (re-pull подписок,
 новые 3–7 нод) с cooldown и временным исключением недавно использованных, чтобы
 не крутиться по тем же IP.

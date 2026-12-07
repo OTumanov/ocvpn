@@ -30,6 +30,7 @@ emit_balanced_config() { mkdir -p "$2"; : > "$2/config.json"; return 0; }
 reset_opencode_conns() { return 0; }
 sleep() { :; }
 XRAY_PID=""
+OCVPN_ZERO_GAP=0
 
 rebuild_balanced_pool >/dev/null 2>&1; rc=$?
 check "rebuild: ok -> 0" "0" "$rc"

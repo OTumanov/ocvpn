@@ -22,6 +22,9 @@ check "balanced: стратегия по умолчанию leastPing" "leastPin
 check "balanced: селектор нод" "node-" "$(jget "$d/config.json" "','.join(d['routing']['balancers'][0]['selector'])")"
 check "balanced: balancer-правило" "balanced" "$(jget "$d/config.json" "','.join(r['balancerTag'] for r in d['routing']['rules'] if r.get('balancerTag'))")"
 check "balanced: приватные IP -> direct" "1" "$(jget "$d/config.json" "sum(1 for r in d['routing']['rules'] if r.get('outboundTag')=='direct' and r.get('ip'))")"
+check "balanced: api services" "HandlerService,RoutingService" "$(jget "$d/config.json" "','.join(d['api']['services'])")"
+check "balanced: api inbound" "1" "$(jget "$d/config.json" "sum(1 for i in d['inbounds'] if i.get('tag')=='api')")"
+check "balanced: api rule" "1" "$(jget "$d/config.json" "sum(1 for r in d['routing']['rules'] if r.get('inboundTag')==['api'] and r.get('outboundTag')=='api')")"
 
 # --- observatory: фоновый health-check ---
 check "balanced: burstObservatory есть" "1" "$(jget "$d/config.json" "1 if 'burstObservatory' in d else 0")"
