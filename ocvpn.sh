@@ -2172,37 +2172,48 @@ rebuild_balanced_pool() {
     return 0
 }
 
+balanced_tick() {
+    local now="$1" ltg="${LAST_TG:-0}" lsub="${LAST_SUBS:-0}" lup="${LAST_UPD:-0}"
+    local tg="${OCVPN_TELEGRAM_POLL:-600}" subsr="${OCVPN_SUBS_REFRESH:-1800}"
+    local upd="${OCVPN_SELF_UPDATE:-86400}" trc rc=0
+    if (( now - ltg >= tg )); then
+        ltg="$now"
+        tg_update_dynamic_subs; trc=$?
+        if [[ $trc -eq 0 ]]; then
+            log "telegram: подписки изменились — пересборка"
+            rebuild_balanced_pool || warn "balanced: пересборка не удалась, старый пул работает"
+            lsub="$now"
+        fi
+    fi
+    if (( now - lsub >= subsr )); then
+        lsub="$now"
+        rebuild_balanced_pool || warn "balanced: плановая пересборка не удалась"
+    fi
+    if (( now - lup >= upd )); then
+        lup="$now"
+        if self_update_check; then rc=2; fi
+    fi
+    LAST_TG="$ltg"; LAST_SUBS="$lsub"; LAST_UPD="$lup"
+    return "$rc"
+}
+
+maybe_reexec_on_update() {
+    [[ "${1:-0}" -eq 2 ]] || return 0
+    log "self-update: перезапуск обновлённой версии"
+    exec "$(_self_path)" --balanced
+}
+
 supervise_balanced() {
-    local tick="${OCVPN_TICK:-5}" tg="${OCVPN_TELEGRAM_POLL:-600}"
-    local subsr="${OCVPN_SUBS_REFRESH:-1800}" upd="${OCVPN_SELF_UPDATE:-86400}"
-    local now last_tg last_subs last_upd trc
-    last_tg="$(date +%s)"; last_subs="$(date +%s)"; last_upd="$(date +%s)"
+    local tick="${OCVPN_TICK:-5}" now rc
+    LAST_TG="$(date +%s)"; LAST_SUBS="$LAST_TG"; LAST_UPD="$LAST_TG"
     while true; do
         if ! kill -0 "$XRAY_PID" 2>/dev/null; then
             err "xray (pid $XRAY_PID) завершился. Выход — перезапустит systemd."
             return 1
         fi
         now="$(date +%s)"
-        if (( now - last_tg >= tg )); then
-            last_tg="$now"
-            tg_update_dynamic_subs; trc=$?
-            if [[ $trc -eq 0 ]]; then
-                log "telegram: подписки изменились — пересборка"
-                rebuild_balanced_pool || warn "balanced: пересборка не удалась, старый пул работает"
-                last_subs="$now"
-            fi
-        fi
-        if (( now - last_subs >= subsr )); then
-            last_subs="$now"
-            rebuild_balanced_pool || warn "balanced: плановая пересборка не удалась"
-        fi
-        if (( now - last_upd >= upd )); then
-            last_upd="$now"
-            if self_update_check; then
-                log "self-update: перезапуск обновлённой версии"
-                exec "$(_self_path)" --balanced
-            fi
-        fi
+        balanced_tick "$now"; rc=$?
+        maybe_reexec_on_update "$rc"
         sleep "$tick"
     done
 }
