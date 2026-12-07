@@ -38,7 +38,7 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.5.9"
+OCVPN_VERSION="1.5.10"
 # Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
@@ -129,6 +129,7 @@ OPENCODE_DOMAINS=(
     # --- Прочие хосты (сайт + субдомены) ---
     "*.platform.experientiallabs.ai"  # platform.experientiallabs.ai + субдомены
     "*.build.nvidia.com"              # build.nvidia.com + субдомены
+    "integrate.api.nvidia.com"        # NVIDIA hosted inference API
     # --- Провайдеры моделей, которым нужен VPN ---
     "openrouter.ai"        # OpenRouter
     "www.openrouter.ai"    # OpenRouter (тот же API)

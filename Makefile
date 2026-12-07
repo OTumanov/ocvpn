@@ -1,4 +1,4 @@
-VERSION ?= 1.5.9
+VERSION ?= 1.5.10
 DIST = dist
 
 .PHONY: all test deb macos-tar clean
