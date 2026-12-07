@@ -39,4 +39,15 @@ printf 'not json' > "$d/bad.json"
 parse_pinned_subs "$d/bad.json" >/dev/null 2>&1; rc=$?
 check "parse pinned: битый json -> rc1" "1" "$rc"
 
+# tg_update_dynamic_subs: changed -> 0, unchanged -> 2
+dt="$(mktemp -d "$WORK/tg.XXXXXX")"
+OCVPN_STATE_DIR="$dt/state"; mkdir -p "$OCVPN_STATE_DIR"
+TMPDIR="$dt/tmp"; mkdir -p "$TMPDIR"
+tg_fetch_pinned() { printf '%s' '{"ok":true,"result":{"pinned_message":{"rich_message":{"blocks":[{"text":"https://sub.one/aaa"},{"text":"https://sub.two/bbb"}]}}}}' > "$TMPDIR/tg_chat.json"; return 0; }
+tg_update_dynamic_subs; rc=$?
+check "tg: changed -> 0" "0" "$rc"
+check "tg: dynamic_subs строк" "2" "$(grep -c . "$OCVPN_STATE_DIR/dynamic_subs")"
+tg_update_dynamic_subs; rc=$?
+check "tg: unchanged -> 2" "2" "$rc"
+
 finish

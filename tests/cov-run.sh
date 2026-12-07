@@ -16,6 +16,9 @@ build_balanced_nodes() { printf '[{"tag":"node-1","protocol":"freedom"}]' > "$2"
 emit_balanced_config() { mkdir -p "$2"; : > "$2/config.json"; return 0; }
 activate_current() { return 0; }
 supervise() { return 0; }
+supervise_balanced() { return 0; }
+tg_update_dynamic_subs() { return 2; }
+merge_dynamic_subs() { return 0; }
 sleep() { :; }
 SOCKS_PORT=24080
 

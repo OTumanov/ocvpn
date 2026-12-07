@@ -2019,6 +2019,13 @@ activate_current() {
 ROTATING=0
 rotate_now() {
     [[ "$ROTATING" == "1" ]] && { warn "Ротация уже идёт, пропускаю"; return 0; }
+    if [[ "${OCVPN_BALANCED_ACTIVE:-0}" == "1" ]]; then
+        ROTATING=1
+        log "ротация (balanced): пересобираю пул"
+        rebuild_balanced_pool || warn "balanced: ротация не удалась, старый пул мог остаться"
+        ROTATING=0
+        return 0
+    fi
     [[ -z "${ACTIVE_HOST:-}" ]] && return 0  # ещё не подключены — нечего ротировать
     ROTATING=1
     local reason hours old_pid old_ip old_host old_port
@@ -2064,11 +2071,149 @@ supervise() {
     done
 }
 
+_ocvpn_env_get() {
+    local key="$1" file="$2"
+    [[ -r "$file" ]] || return 1
+    sed -n "s/^${key}=//p" "$file" | head -1
+}
+
+tg_fetch_pinned() {
+    local token="${OCVPN_TELEGRAM_BOT_TOKEN:-}" chat="${OCVPN_TELEGRAM_CHANNEL:-}" v
+    v="$(_ocvpn_env_get OCVPN_TELEGRAM_CHANNEL /etc/ocvpn/telegram.env 2>/dev/null || true)"
+    [[ -n "$v" ]] && chat="$v"
+    v="$(_ocvpn_env_get OCVPN_TELEGRAM_BOT_TOKEN /etc/ocvpn/telegram.env 2>/dev/null || true)"
+    [[ -n "$v" ]] && token="$v"
+    [[ -z "$token" && -r /etc/ocvpn/telegram-bot-token ]] && token="$(cat /etc/ocvpn/telegram-bot-token)"
+    [[ -n "$token" && -n "$chat" ]] || return 1
+    local out="$TMPDIR/tg_chat.json" p
+    if curl -s --max-time 20 --get "https://api.telegram.org/bot${token}/getChat" --data-urlencode "chat_id=$chat" -o "$out" 2>/dev/null && grep -q '"ok":true' "$out"; then
+        return 0
+    fi
+    for p in "socks5h://127.0.0.1:$SOCKS_PORT" "http://127.0.0.1:$HTTP_PORT"; do
+        if curl -s --max-time 20 --proxy "$p" --get "https://api.telegram.org/bot${token}/getChat" --data-urlencode "chat_id=$chat" -o "$out" 2>/dev/null && grep -q '"ok":true' "$out"; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+tg_update_dynamic_subs() {
+    tg_fetch_pinned || return 1
+    local urls="" nh hf="$OCVPN_STATE_DIR/tg_pinned.hash"
+    urls="$(parse_pinned_subs "$TMPDIR/tg_chat.json" 2>/dev/null)" || return 1
+    [[ -n "$urls" ]] || return 1
+    nh="$(printf '%s' "$urls" | md5sum | awk '{print $1}')"
+    if [[ -f "$hf" && "$(cat "$hf" 2>/dev/null)" == "$nh" ]]; then
+        return 2
+    fi
+    mkdir -p "$OCVPN_STATE_DIR"
+    printf '%s\n' "$urls" > "$OCVPN_STATE_DIR/dynamic_subs"
+    printf '%s' "$nh" > "$hf"
+    return 0
+}
+
+fetch_subs_url() {
+    local url="$1" b
+    b="$(mktemp "$TMPDIR/suburl.XXXXXX")" || return 1
+    if ! curl -fsSL --connect-timeout 8 --max-time 25 "$url" -o "$b" 2>/dev/null; then
+        curl -fsSL --connect-timeout 8 --max-time 25 --proxy "socks5h://127.0.0.1:$SOCKS_PORT" "$url" -o "$b" 2>/dev/null \
+        || curl -fsSL --connect-timeout 8 --max-time 25 --proxy "http://127.0.0.1:$HTTP_PORT" "$url" -o "$b" 2>/dev/null \
+        || { rm -f "$b"; return 1; }
+    fi
+    if grep -qE "$SUPPORTED_RE" "$b"; then cat "$b"
+    elif base64 -d < "$b" 2>/dev/null | grep -qE "$SUPPORTED_RE"; then base64 -d < "$b"
+    fi
+    rm -f "$b"
+    return 0
+}
+
+merge_dynamic_subs() {
+    local f="$OCVPN_STATE_DIR/dynamic_subs" u
+    [[ -s "$f" ]] || return 0
+    while IFS= read -r u; do
+        [[ -z "$u" ]] && continue
+        fetch_subs_url "$u" >> "$SUBS_FILE" 2>/dev/null || true
+    done < "$f"
+    if [[ -s "$SUBS_FILE" ]]; then
+        sed -e 's/\r$//' "$SUBS_FILE" | grep -E "$SUPPORTED_RE" | sort -u > "$SUBS_FILE.u" || true
+        [[ -s "$SUBS_FILE.u" ]] && mv "$SUBS_FILE.u" "$SUBS_FILE"
+    fi
+    return 0
+}
+
+self_update_check() {
+    [[ -n "${OCVPN_NO_UPDATE_CHECK:-}" ]] && return 1
+    local latest
+    latest="$(gh_latest_version_cached "${OCVPN_REPO:-OTumanov/ocvpn}")"
+    [[ -n "$latest" ]] || return 1
+    _ver_gt "$latest" "$OCVPN_VERSION" || return 1
+    do_update
+}
+
+rebuild_balanced_pool() {
+    log "balanced: пересобираю пул…"
+    fetch_subscription || return 1
+    merge_dynamic_subs
+    local n outdir
+    n="$(balance_pool_size)"
+    outdir="$TMPDIR/balanced"; mkdir -p "$outdir" || return 1
+    OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.json" "$n" || return 1
+    emit_balanced_config "$outdir/nodes.json" "$outdir" || return 1
+    if [[ -n "${XRAY_PID:-}" ]] && kill -0 "$XRAY_PID" 2>/dev/null; then
+        kill "$XRAY_PID" 2>/dev/null || true
+        wait "$XRAY_PID" 2>/dev/null || true
+    fi
+    "$XRAY_BIN" run -c "$outdir/config.json" &>/dev/null &
+    XRAY_PID=$!
+    sleep 2
+    kill -0 "$XRAY_PID" 2>/dev/null || return 1
+    ACTIVE_LABEL="balanced-$n"; ACTIVE_HOST="balancer"; ACTIVE_PORT="$REDIRECT_PORT"; ACTIVE_EXIT_IP=""
+    reset_opencode_conns
+    return 0
+}
+
+supervise_balanced() {
+    local tick="${OCVPN_TICK:-5}" tg="${OCVPN_TELEGRAM_POLL:-600}"
+    local subsr="${OCVPN_SUBS_REFRESH:-1800}" upd="${OCVPN_SELF_UPDATE:-86400}"
+    local now last_tg last_subs last_upd trc
+    last_tg="$(date +%s)"; last_subs="$(date +%s)"; last_upd="$(date +%s)"
+    while true; do
+        if ! kill -0 "$XRAY_PID" 2>/dev/null; then
+            err "xray (pid $XRAY_PID) завершился. Выход — перезапустит systemd."
+            return 1
+        fi
+        now="$(date +%s)"
+        if (( now - last_tg >= tg )); then
+            last_tg="$now"
+            tg_update_dynamic_subs; trc=$?
+            if [[ $trc -eq 0 ]]; then
+                log "telegram: подписки изменились — пересборка"
+                rebuild_balanced_pool || warn "balanced: пересборка не удалась, старый пул работает"
+                last_subs="$now"
+            fi
+        fi
+        if (( now - last_subs >= subsr )); then
+            last_subs="$now"
+            rebuild_balanced_pool || warn "balanced: плановая пересборка не удалась"
+        fi
+        if (( now - last_upd >= upd )); then
+            last_upd="$now"
+            if self_update_check; then
+                log "self-update: перезапуск обновлённой версии"
+                exec "$(_self_path)" --balanced
+            fi
+        fi
+        sleep "$tick"
+    done
+}
+
 run_balanced() {
     local n outdir nodes code ok=0 i
     n="$(balance_pool_size)"
     outdir="$TMPDIR/balanced"
     rm -rf "$outdir"; mkdir -p "$outdir" || return 1
+    tg_update_dynamic_subs >/dev/null 2>&1 || true
+    merge_dynamic_subs
     log "balanced: собираю пул до $n нод (валидация по probe)…"
     OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$SUBS_FILE" "$outdir/nodes.json" "$n" || return 1
     nodes="$(python3 -c "import json;print(len(json.load(open('$outdir/nodes.json'))))" 2>/dev/null || echo '?')"
@@ -2098,7 +2243,8 @@ run_balanced() {
     ACTIVE_PORT="$REDIRECT_PORT"
     ACTIVE_EXIT_IP=""
     activate_current || return 1
-    supervise
+    export OCVPN_BALANCED_ACTIVE=1
+    supervise_balanced
 }
 
 # --restart: прибить держателя (если есть) и поднять свежий ключ В ФОНЕ.

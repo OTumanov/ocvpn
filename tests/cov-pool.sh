@@ -85,4 +85,21 @@ OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$d8/subs.txt" "$d8/nodes.json" 5 
 check "pool: валидация оставляет живые" "3" "$(jget "$d8/nodes.json" "len(d)")"
 check "pool: валидация теги" "node-1,node-2,node-3" "$(jget "$d8/nodes.json" "','.join(o['tag'] for o in d)")"
 
+# merge_dynamic_subs: добавляет ключи из dynamic_subs с дедупом
+dm="$(mktemp -d "$WORK/merge.XXXXXX")"
+OCVPN_STATE_DIR="$dm/state"; mkdir -p "$OCVPN_STATE_DIR"
+TMPDIR="$dm/tmp"; mkdir -p "$TMPDIR"
+SUBS_FILE="$dm/subs.txt"
+printf '%s\n' 'https://sub.one/aaa' 'https://sub.two/bbb' > "$OCVPN_STATE_DIR/dynamic_subs"
+printf '%s\n' 'vless://11111111-1111-1111-1111-111111111111@h1.example:443?security=tls&sni=h1&type=tcp#a' > "$SUBS_FILE"
+fetch_subs_url() {
+    case "$1" in
+        *sub.one*) printf '%s\n' 'vless://11111111-1111-1111-1111-111111111111@h1.example:443?security=tls&sni=h1&type=tcp#a' 'vless://22222222-2222-2222-2222-222222222222@h2.example:443?security=tls&sni=h2&type=tcp#b' ;;
+        *sub.two*) printf '%s\n' 'vless://33333333-3333-3333-3333-333333333333@h3.example:443?security=tls&sni=h3&type=tcp#c' ;;
+    esac
+    return 0
+}
+merge_dynamic_subs
+check "merge: дедуп+добавление" "3" "$(sort -u "$SUBS_FILE" | grep -cE "$SUPPORTED_RE")"
+
 finish
