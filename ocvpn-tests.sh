@@ -315,11 +315,13 @@ limit_case yes "too-many" 'Upstream error: Too many requests, retry in 30s'
 limit_case yes "http-429" 'request failed with status 429 from zen'
 limit_case yes "reset-hint" 'Grok usage limit reached. It will reset in 25 minutes. To continue enable balance'
 limit_case yes "account-rate" 'action.reason=account_rate_limit Usage limit reached. It will reset in 2 hours'
-# Аккаунтное/гео/сеть (смена IP не поможет → НЕ ротируем; ollama игнорим целиком)
+# Аккаунтное/сеть (смена IP не поможет → НЕ ротируем; ollama игнорим целиком).
+# Геоблок — наоборот, ротируем: это страна exit-ноды.
 limit_case no "ollama-weekly" 'you (otumanov) have reached your weekly usage limit, upgrade: https://ollama.com/upgrade'
 limit_case no "ollama-session" 'you (otumanov) have reached your session usage limit: https://ollama.com/settings'
 limit_case no "billing" 'Insufficient balance. Manage your billing here: https://opencode.ai/workspace/wrk_01/billing'
-limit_case no "geo" 'AI_APICallError: This model is not available in your country.'
+limit_case yes "geo" 'AI_APICallError: This model is not available in your country.'
+limit_case no "geo-в-тексте" 'level=INFO message="пользователь вставил: This model is not available in your country"'
 limit_case no "forbidden" 'AI_APICallError: Forbidden'
 limit_case no "model-off" 'AI_APICallError: Model is disabled'
 limit_case no "net" 'AI_APICallError: Cannot connect to API: Unable to connect.'
@@ -340,6 +342,7 @@ reset_case 3 "часы" "It will reset in 3 hours."
 reset_case 48 "дни" "It will reset in 2 days."
 reset_case "$QUARANTINE_HOURS" "дефолт" "Rate limit exceeded. Please try again later."
 reset_case 168 "потолок" "It will reset in 200 days."
+reset_case "$GEO_QUARANTINE_HOURS" "геоблок" 'level=ERROR cause="AI.Error: This model is not available in your country"'
 
 # Карантин — на изолированном стейте
 OCVPN_STATE_DIR="$TESTS_DIR/wstate"

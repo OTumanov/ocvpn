@@ -477,6 +477,13 @@ check "limit reset-in -> 0" "0" "$(is_rotatable_limit 'usage limit will reset in
 check "limit exclude ollama -> 1" "1" "$(is_rotatable_limit 'ollama reset in 2 hours'; echo $?)"
 check "limit exclude Forbidden -> 1" "1" "$(is_rotatable_limit '429 Forbidden'; echo $?)"
 check "limit random -> 1" "1" "$(is_rotatable_limit 'all good'; echo $?)"
+check "limit geo error -> 0" "0" "$(is_rotatable_limit 'level=ERROR cause="AI.Error: This model is not available in your country"'; echo $?)"
+check "limit geo в чате -> 1" "1" "$(is_rotatable_limit 'level=INFO message="пользователь: This model is not available in your country"'; echo $?)"
+check "geo-страна RU -> 0" "0" "$(country_blocked RU; echo $?)"
+check "geo-страна ru (регистр) -> 0" "0" "$(country_blocked ru; echo $?)"
+check "geo-страна DE -> 1" "1" "$(country_blocked DE; echo $?)"
+check "geo-страна пусто -> 1" "1" "$(country_blocked ''; echo $?)"
+check "reset геоблок -> 12" "$GEO_QUARANTINE_HOURS" "$(parse_reset_hours 'level=ERROR cause="AI.Error: This model is not available in your country"')"
 
 check "reset 25m -> 1" "1" "$(parse_reset_hours 'It will reset in 25 minutes.')"
 check "reset 90m -> 2" "2" "$(parse_reset_hours 'reset in 90 minute')"

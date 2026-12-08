@@ -18,7 +18,12 @@
 - **Самообновление и рефреш в цикле.** Демон сам пересобирает пул (refresh
   подписок), сам обновляет подписки из Telegram и сам обновляет себя из GitHub.
 - **Вотчдог лимитов стартует вместе с сервисом** (`OCVPN_ENABLE_WATCH=1` в юните):
-  IP-лимит → пересборка пула на новые ноды.
+  IP-лимит или геоблок → пересборка пула на новые ноды.
+- **Страновой фильтр пула.** При сборке у каждой ноды проверяется exit-страна
+  (`ipinfo.io`): ноды из `OCVPN_BLOCKED_COUNTRIES` (по умолчанию `RU,BY`) в пул
+  не берутся — opencode отдаёт из них «This model is not available in your
+  country». Проверка только по имени ноды (`ru_filter`) такие ключи пропускает:
+  у московской ноды в тесте не было метки страны.
 - **Zero-gap (опционально).** Динамическая замена нод через Xray HandlerService
   (`ado`/`rmo`) без рестарта xray — включается только для `roundRobin`.
 - Быстрый старт: холодный запуск не блокируется на Telegram/merge; они
@@ -285,7 +290,9 @@ ocvpn --update
 | `OCVPN_SYS_SUBS_FILE` | системный файл подписки (дефолт `/etc/ocvpn/subs-url`) |
 | `OCVPN_USER_HOSTS_FILE` | свои домены (дефолт `~/.config/ocvpn/hosts`) |
 | `OCVPN_STATE_DIR` | состояние (дефолт `~/.local/share/ocvpn`) |
-| `OCVPN_SKIP_RU` | `0` — не пропускать РФ-ноды |
+| `OCVPN_SKIP_RU` | `0` — не пропускать РФ-ноды по имени |
+| `OCVPN_BLOCKED_COUNTRIES` | страны exit-нод, которые не берём в пул (дефолт `RU,BY`) |
+| `OCVPN_GEO_QUARANTINE_HOURS` | карантин ноды за геоблок (дефолт `12`) |
 | `OCVPN_NO_ELEVATE` | `1` — не перезапускаться через `sudo` |
 | `OCVPN_REPO` | GitHub-репо для `--update` |
 | `OCVPN_NO_UPDATE_CHECK` / `OCVPN_UPDATE_TTL` | авто-проверка обновлений |
@@ -316,10 +323,14 @@ SOCKS5/HTTP/API слушают только `127.0.0.1`.
 ## Вотчдог лимитов и ротация
 
 Вотчдог читает лог opencode (`~/.local/share/opencode/log/opencode.log`) и при
-IP-лимитах (`Rate limit exceeded`, `usage limit reached`, `429` от zen) запускает
-ротацию. В balanced-режиме ротация = пересборка пула на новые ноды. Защита от
-флэппинга: cooldown 600с (`OCVPN_ROTATE_COOLDOWN`), максимум 6/час
-(`OCVPN_ROTATE_MAX_PER_HOUR`).
+IP-лимитах (`Rate limit exceeded`, `usage limit reached`, `429` от zen) и при
+геоблоке (`This model is not available in your country` из строки уровня ERROR)
+запускает ротацию. В balanced-режиме ротация = пересборка пула на новые ноды
+без стран из `OCVPN_BLOCKED_COUNTRIES`. Exit-нода геоблока уходит в карантин на
+12 ч (`OCVPN_GEO_QUARANTINE_HOURS`). Защита от флэппинга: cooldown 600с
+(`OCVPN_ROTATE_COOLDOWN`), максимум 6/час (`OCVPN_ROTATE_MAX_PER_HOUR`).
+Текст геоблока, вставленный пользователем в чат (строка `level=INFO`), ротацию
+не запускает.
 
 ## Тесты
 

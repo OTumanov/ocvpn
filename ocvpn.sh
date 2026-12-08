@@ -38,7 +38,7 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.6.2"
+OCVPN_VERSION="1.6.3"
 # Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
@@ -769,12 +769,16 @@ balance_pool_size() {
     printf '%s' "$n"
 }
 
+# 0 = нода живая и из разрешённой страны, 1 = мёртвая, 2 = страна в
+# BLOCKED_COUNTRIES (RU/BY): в пул не берём, иначе балансер ловит
+# «not available in your country». IP/страна — в NODE_GEO_IP/NODE_GEO_COUNTRY.
 node_probe_ok() {
     local url="$1" i="${2:-1}"
     local sp=$((24000 + i % 900))
     local hp=$((25000 + i % 900))
     local rp=$((26000 + i % 900))
     local d="$TMPDIR/probe_$i"
+    NODE_GEO_IP=""; NODE_GEO_COUNTRY=""
     rm -rf "$d"; mkdir -p "$d" || return 1
     SOCKS_PORT="$sp" HTTP_PORT="$hp" REDIRECT_PORT="$rp" uri_to_xray "$url" "$d" >/dev/null 2>&1 || return 1
     SOCKS_PORT="$sp" HTTP_PORT="$hp" REDIRECT_PORT="$rp" "$XRAY_BIN" run -c "$d/config.json" >/dev/null 2>&1 &
@@ -784,10 +788,13 @@ node_probe_ok() {
         kill "$pid" 2>/dev/null || true
         return 1
     fi
-    local code
+    local code geo_ip geo_cc
     code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --proxy "socks5h://127.0.0.1:$sp" "${OCVPN_BALANCE_PROBE_URL:-https://api.opencode.ai}" 2>/dev/null || true)
+    IFS=$'\t' read -r geo_ip geo_cc <<< "$(geo_lookup "socks5h://127.0.0.1:$sp")" || true
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
+    NODE_GEO_IP="$geo_ip"; NODE_GEO_COUNTRY="$geo_cc"
+    country_blocked "$geo_cc" && return 2
     [[ -n "$code" && "$code" != "000" ]] && return 0
     return 1
 }
@@ -802,7 +809,7 @@ build_balanced_nodes() {
     local seen="$work/seen"; : > "$seen"
     local nd="$work/nodes.ndjson"; : > "$nd"
     local validate="${OCVPN_BALANCE_VALIDATE:-0}"
-    local got=0 url hp host port d attempts=0 maxattempts prefix="${4:-node-}"
+    local got=0 url hp host port d attempts=0 maxattempts prefix="${4:-node-}" prc=0
     maxattempts=$((n * 5))
     local pool="$work/pool.txt"
     if [[ "$validate" == "1" ]]; then
@@ -822,7 +829,15 @@ build_balanced_nodes() {
         if [[ "$validate" == "1" ]]; then
             attempts=$((attempts + 1))
             if (( attempts > maxattempts )); then break; fi
-            node_probe_ok "$url" "$((got + 1))" || continue
+            prc=0
+            node_probe_ok "$url" "$((got + 1))" || prc=$?
+            if (( prc == 2 )); then
+                warn "  ${host}:${port}: страна ${NODE_GEO_COUNTRY:-?} заблокирована — карантин ${GEO_QUARANTINE_HOURS} ч"
+                quarantine_add "$host" "$port" "${NODE_GEO_IP:-}" \
+                    "geo-block: страна ${NODE_GEO_COUNTRY:-?}" "$GEO_QUARANTINE_HOURS"
+                continue
+            fi
+            (( prc == 0 )) || continue
         fi
         d="$work/node_$((got + 1))"; mkdir -p "$d"
         uri_to_xray "$url" "$d" >/dev/null 2>&1 || continue
@@ -1723,10 +1738,12 @@ for line in sys.stdin:
 " || printf '%s\n' "$_rf_in"
 }
 
-# === Автопереключение при лимитах opencode/zen/go ===
-# Триггерит ТОЛЬКО IP-лимиты opencode.ai/zen/go (free-tier лимитируется по IP —
-# смена выходного IP сбрасывает лимит). Аккаунтные лимиты (ollama, баланс,
-# биллинг), геоблок и сетевые ошибки — НЕ триггерят: смена IP там не поможет.
+# === Автопереключение при лимитах и геоблоке opencode/zen/go ===
+# Триггерит IP-лимиты opencode.ai/zen/go (free-tier лимитируется по IP —
+# смена выходного IP сбрасывает лимит) и геоблок «not available in your
+# country»: это свойство страны exit-ноды, ротация на ноду из разрешённой
+# страны лечит. Аккаунтные лимиты (ollama, баланс, биллинг) и сетевые ошибки —
+# НЕ триггерят: смена IP там не поможет.
 # Карантин: в исходниках opencode фиксированного N нет — сервер присылает
 # динамический reset (x-ratelimit-reset / retry-after), клиент показывает
 # «Usage limit reached. It will reset in N minutes/hours/days». Если такой
@@ -1741,6 +1758,10 @@ LAST_ROTATE_FILE="$OCVPN_STATE_DIR/last_rotate"
 REASON_FILE="$OCVPN_STATE_DIR/rotate.reason"
 ROTATE_HOUR_FILE="$OCVPN_STATE_DIR/rotate_hour"
 QUARANTINE_HOURS="${OCVPN_QUARANTINE_HOURS:-6}"
+GEO_QUARANTINE_HOURS="${OCVPN_GEO_QUARANTINE_HOURS:-12}"
+# Страны exit-нод, из которых opencode отвечает «not available in your country».
+# Такие ноды не берём в пул и не поднимаем одиночным ключом.
+BLOCKED_COUNTRIES="${OCVPN_BLOCKED_COUNTRIES:-RU,BY}"
 ROTATE_COOLDOWN="${OCVPN_ROTATE_COOLDOWN:-600}"
 ROTATE_MAX_PER_HOUR="${OCVPN_ROTATE_MAX_PER_HOUR:-6}"
 OPENCODE_LOG="${OCVPN_OPENCODE_LOG:-${OCVPN_USER_HOME:-$HOME}/.local/share/opencode/log/opencode.log}"
@@ -1784,14 +1805,37 @@ EXCLUDE_PATTERNS=(
     "ollama"
     "Insufficient balance"
     "/billing"
-    "not available in your country"
     "Forbidden"
     "Model is disabled"
     "Cannot connect"
     "Task cancelled"
 )
+# Геоблок: opencode не отдаёт модель из страны exit-ноды. Лечится ротацией,
+# поэтому ротируем, но только когда это реальная ошибка, а не текст, который
+# пользователь вставил в чат.
+GEO_BLOCK_PATTERNS=(
+    "not available in your country"
+    "not available in your region"
+    "not supported in your country"
+    "not supported in your region"
+    "unavailable in your area"
+    "geo.?block"
+    "geo restricted"
+    "forbidden.*country"
+    "blocked.*region"
+)
+is_geo_error_line() {
+    local line="$1" p
+    printf '%s' "$line" | grep -qiE 'level=ERROR|AI[._]Error|AI_APICallError|error\.error=' || return 1
+    for p in "${GEO_BLOCK_PATTERNS[@]}"; do
+        if printf '%s' "$line" | grep -qiE -- "$p"; then
+            return 0
+        fi
+    done
+    return 1
+}
 
-# 0 = строка лога — IP-лимит opencode/zen/go, надо ротировать
+# 0 = строка лога — IP-лимит или геоблок opencode/zen/go, надо ротировать
 is_rotatable_limit() {
     local line="$1" p
     for p in "${EXCLUDE_PATTERNS[@]}"; do
@@ -1799,6 +1843,7 @@ is_rotatable_limit() {
             return 1
         fi
     done
+    is_geo_error_line "$line" && return 0
     for p in "${ROTATE_PATTERNS[@]}"; do
         if printf '%s' "$line" | grep -qiE -- "$p"; then
             return 0
@@ -1810,6 +1855,12 @@ is_rotatable_limit() {
 # Карантин в часах по хинту «reset in N minute/hour/day», иначе дефолт
 parse_reset_hours() {
     local line="$1" n unit h
+    # Геоблок считается самим сервером бессрочным для этой страны — держим ноду
+    # в карантине GEO_QUARANTINE_HOURS, а не стандартные 6 часов.
+    if is_geo_error_line "$line"; then
+        echo "$GEO_QUARANTINE_HOURS"
+        return 0
+    fi
     if [[ "$line" =~ [Rr]eset\ in\ ([0-9]+)\ (minute|hour|day) ]]; then
         n="${BASH_REMATCH[1]}"; unit="${BASH_REMATCH[2]}"
         case "$unit" in
@@ -1878,16 +1929,7 @@ FREE_MODELS=(
 # OpenCode v2: инференс живёт на opencode.ai/inference/openai/v1 (api.opencode.ai — 404).
 OPENCODE_API_URL="https://opencode.ai/inference/openai/v1/chat/completions"
 OPENCODE_MODELS_URL="https://opencode.ai/inference/openai/v1/models"
-GEO_BLOCK_PATTERNS=(
-    "not available in your country"
-    "not available in your region"
-    "not supported in your country"
-    "not supported in your region"
-    "geo restricted"
-    "unavailable in your area"
-    "forbidden.*country"
-    "blocked.*region"
-)
+# GEO_BLOCK_PATTERNS объявлены выше — рядом с is_geo_error_line.
 check_model_available() {
     local api_key=""
     local auth_file="${OCVPN_USER_HOME:-$HOME}/.local/share/opencode/auth.json"
@@ -2002,6 +2044,38 @@ except Exception:
     return 0
 }
 
+# IP и ISO-страна exit-ноды через SOCKS прокси: "IP<TAB>CC".
+# Пусто — страну определить не удалось (fail-open, решает проверка моделей).
+geo_lookup() { # proxy
+    local proxy="$1" out
+    out=$(curl -s --max-time 8 --proxy "$proxy" https://ipinfo.io/json 2>/dev/null || true)
+    [[ -n "$out" ]] || return 0
+    printf '%s' "$out" | python3 -c '
+import sys, json
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+if not isinstance(d, dict):
+    sys.exit(0)
+print("%s\t%s" % (d.get("ip", ""), str(d.get("country", "")).upper()))
+' 2>/dev/null || true
+    return 0
+}
+
+# Страна из BLOCKED_COUNTRIES (по умолчанию RU,BY): opencode отдаёт из неё
+# «This model is not available in your country».
+country_blocked() { # CC
+    local cc list
+    cc="$(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]')"
+    [[ "$cc" =~ ^[A-Z]{2}$ ]] || return 1
+    list="$(printf '%s' "${BLOCKED_COUNTRIES:-}" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+    case ",$list," in
+        *",$cc,"*) return 0 ;;
+    esac
+    return 1
+}
+
 # Текущий выходной IP через поднятый SOCKS (пусто — прокси недоступен)
 current_exit_ip() {
     local ip=""
@@ -2071,6 +2145,18 @@ try_key() { # url host port exclude_ip label idx total
     fi
     if [[ -n "$exit_ip" ]] && quarantine_blocked "" "" "$exit_ip"; then
         warn "  exit IP $exit_ip в карантине, пропускаю"
+        kill "$XRAY_PID" 2>/dev/null || true
+        wait "$XRAY_PID" 2>/dev/null || true
+        return 1
+    fi
+    # Страна exit-ноды: из RU/BY opencode отдаёт «not available in your
+    # country». Проверка free-моделей это не ловит (из RU они дают 429).
+    local geo_ip geo_cc
+    IFS=$'\t' read -r geo_ip geo_cc <<< "$(geo_lookup "socks5h://127.0.0.1:$SOCKS_PORT")" || true
+    [[ -z "$exit_ip" ]] && exit_ip="$geo_ip"
+    if country_blocked "$geo_cc"; then
+        warn "  exit IP ${exit_ip:-?}: страна $geo_cc в списке заблокированных — карантин ${GEO_QUARANTINE_HOURS} ч"
+        quarantine_add "$host" "$cport" "${exit_ip:-$geo_ip}" "geo-block: страна $geo_cc" "$GEO_QUARANTINE_HOURS"
         kill "$XRAY_PID" 2>/dev/null || true
         wait "$XRAY_PID" 2>/dev/null || true
         return 1
@@ -2693,7 +2779,7 @@ do_watch() {
     mkdir -p "$OCVPN_STATE_DIR"
     echo $$ > "$WATCH_PIDFILE"
     trap 'rm -f "$WATCH_PIDFILE"' EXIT
-    log "Вотчдог запущен (pid $$): слежу за IP-лимитами opencode/zen/go в $OPENCODE_LOG"
+    log "Вотчдог запущен (pid $$): слежу за IP-лимитами и геоблоком opencode/zen/go в $OPENCODE_LOG"
     tail -n0 -F "$OPENCODE_LOG" 2>/dev/null | while IFS= read -r line; do
         is_rotatable_limit "$line" || continue
         local now last hour ch cc
@@ -2712,7 +2798,11 @@ do_watch() {
             warn "Вотчдог: превышен лимит ротаций (${ROTATE_MAX_PER_HOUR}/час), пропускаю"
             continue
         fi
-        log "Вотчдог: пойман IP-лимит: $(printf '%s' "$line" | cut -c1-150)"
+        if is_geo_error_line "$line"; then
+            log "Вотчдог: пойман геоблок exit-ноды: $(printf '%s' "$line" | cut -c1-150)"
+        else
+            log "Вотчдог: пойман IP-лимит: $(printf '%s' "$line" | cut -c1-150)"
+        fi
         if bash "$0" --rotate "$line"; then
             echo "$(date +%s)" > "$LAST_ROTATE_FILE"
             if [[ "$ch" == "$hour" ]]; then
@@ -3060,8 +3150,8 @@ http/https (прокси), socks/socks5. hysteria2 не поддерживает
 Использование:
   ocvpn                  запустить в foreground (терминал занят, Ctrl-C = стоп + cleanup)
   ocvpn --daemon         запустить в фоне (лог: $OCVPN_LOG), терминал свободен
-  ocvpn --daemon --watch фон + вотчдог лимитов (сам ловит лимиты и ротирует IP)
-  ocvpn --watch          вотчдог лимитов в foreground (ловит лимиты в логе opencode)
+  ocvpn --daemon --watch фон + вотчдог (сам ловит лимиты/геоблок и ротирует IP)
+  ocvpn --watch          вотчдог в foreground (ловит лимиты/геоблок в логе opencode)
   ocvpn --new-ip         сменить IP сейчас (то же, что --rotate): другой exit IP
   ocvpn --restart        перезапустить в фоне: новый ключ + (обычно) новый IP
   ocvpn --rotate [why]   то же, что --new-ip (алиас)
@@ -3083,6 +3173,7 @@ http/https (прокси), socks/socks5. hysteria2 не поддерживает
   При подключении автоматически проверяется доступность моделей opencode
   из текущего региона (geo-block). Если модели недоступны — exit IP
   попадает в карантин на 12 ч, подключение отменяется, пробуется следующий.
+  Ноды из стран $BLOCKED_COUNTRIES в пул не берутся (OCVPN_BLOCKED_COUNTRIES).
 
   ocvpn --add-host ДОМЕН  добавить свой хост для обхода через VPN (сразу, если активен).
                           *.ДОМЕН — сам сайт и все его поддомены (список из CT-логов)
@@ -3095,7 +3186,8 @@ http/https (прокси), socks/socks5. hysteria2 не поддерживает
   ocvpn --help           эта справка
 
 Только трафик к эндпоинтам opencode и провайдеров на порту 443 идёт через VPN.
-Вотчдог триггерит только IP-лимиты opencode/zen/go; ollama/баланс/биллинг/геоблок игнорятся.
+Вотчдог триггерит IP-лимиты и геоблок opencode/zen/go (страна exit-ноды);
+ollama/баланс/биллинг игнорятся.
 HELP_EOF
 }
 
@@ -3161,6 +3253,7 @@ do_status() {
         rc=1
     fi
     echo "карантин: $(quarantine_count) записей"
+    echo "страны-исключения: ${BLOCKED_COUNTRIES:-нет}"
     if [[ -f "$WATCH_PIDFILE" ]] && kill -0 "$(cat "$WATCH_PIDFILE" 2>/dev/null)" 2>/dev/null; then
         echo "вотчдог: запущен (pid $(cat "$WATCH_PIDFILE"))"
     else
