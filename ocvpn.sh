@@ -38,7 +38,7 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.6.1"
+OCVPN_VERSION="1.6.2"
 # Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
@@ -86,6 +86,15 @@ if [[ -z "$SUBS_URL" ]]; then
     SUBS_FROM_FALLBACK=1
 fi
 SUBS_URL="${SUBS_URL:-$SUBS_FALLBACK_URL}"
+# Первый запуск после установки/обновления: не доверяем старому списку подписок
+# (он мог остаться с мёртвыми узлами) и начинаем с подписки по умолчанию
+# SUBS_FALLBACK_URL. После успешного подъёма туннеля запоминаем версию, и дальше
+# действует обычный приоритет пользовательских источников.
+OCVPN_LAST_VERSION_FILE="${OCVPN_STATE_DIR:-${OCVPN_USER_HOME:-$HOME}/.local/share/ocvpn}/last_version"
+FIRST_RUN_AFTER_UPDATE=0
+if [[ "$(cat "$OCVPN_LAST_VERSION_FILE" 2>/dev/null || true)" != "$OCVPN_VERSION" ]]; then
+    FIRST_RUN_AFTER_UPDATE=1
+fi
 # Схемы, которые умеет наш конвертер в xray-outbound.
 # hysteria2 не поддерживаем: это протокол sing-box, в Xray-core его нет.
 SUPPORTED_RE='^(vless|vmess|trojan|ss|http|https|socks|socks5|socks5h)://'
@@ -1587,17 +1596,22 @@ subs_source_list() {
         printf '%s\n' "$OCVPN_SUBS_URL"
         return 0
     fi
-    local f line see=0
+    local f line see=0 printed_default=0
+    if (( FIRST_RUN_AFTER_UPDATE )); then
+        printf '%s\n' "$SUBS_FALLBACK_URL"
+        printed_default=1
+    fi
     for f in "${OCVPN_USER_HOME:-$HOME}/.ocvpn-subs-url" "$SYS_SUBS_FILE"; do
         [[ -s "$f" && -r "$f" ]] || continue
         while IFS= read -r line || [[ -n "$line" ]]; do
             [[ -z "$line" || "$line" == \#* ]] && continue
+            if (( printed_default )) && [[ "$line" == "$SUBS_FALLBACK_URL" ]]; then continue; fi
             printf '%s\n' "$line"
             see=1
         done < "$f"
         break
     done
-    (( see )) || printf '%s\n' "$SUBS_FALLBACK_URL"
+    (( see || printed_default )) || printf '%s\n' "$SUBS_FALLBACK_URL"
 }
 
 # === Сбор ключей из всех источников (env > ~/.ocvpn-subs-url > /etc/ocvpn/subs-url).
@@ -2167,6 +2181,13 @@ reset_opencode_conns() {
     return 0
 }
 
+# Запоминаем версию после успешного подъёма туннеля. Нужно для «первого запуска
+# после обновления»: пока версия не совпала, стартуем с подписки по умолчанию.
+mark_version_ok() {
+    mkdir -p "$(dirname "$OCVPN_LAST_VERSION_FILE")" 2>/dev/null || true
+    printf '%s\n' "$OCVPN_VERSION" > "$OCVPN_LAST_VERSION_FILE" 2>/dev/null || true
+}
+
 activate_current() {
     log "  Настраиваю маршрутизацию только для эндпоинтов opencode..."
     if ! setup_routes; then
@@ -2191,6 +2212,7 @@ activate_current() {
         echo "STARTED=$(date +%s)"
     } > "$tmp"
     mv "$tmp" "$ACTIVE_FILE"
+    mark_version_ok
     reset_opencode_conns
 }
 
@@ -2443,6 +2465,7 @@ rebuild_balanced_pool() {
             ACTIVE_LABEL="balanced-$n"; ACTIVE_HOST="balancer"; ACTIVE_PORT="$REDIRECT_PORT"; ACTIVE_EXIT_IP=""
             log "balanced: пул заменён через API (zero-gap)"
             reset_opencode_conns
+            mark_version_ok
             return 0
         fi
         warn "balanced: API-swap не удался/мало нод — рестарт xray"
@@ -2464,6 +2487,7 @@ rebuild_balanced_pool() {
     kill -0 "$XRAY_PID" 2>/dev/null || return 1
     ACTIVE_LABEL="balanced-$n"; ACTIVE_HOST="balancer"; ACTIVE_PORT="$REDIRECT_PORT"; ACTIVE_EXIT_IP=""
     reset_opencode_conns
+    mark_version_ok
     return 0
 }
 
