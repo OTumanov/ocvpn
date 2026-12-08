@@ -31,5 +31,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          DEB="dist/ocvpn-${TAG#v}-all.deb"
+          test -f "$DEB" || { echo "Нет $DEB"; exit 1; }
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes
-          gh release upload "$TAG" dist/*.deb --clobber
+          gh release upload "$TAG" "$DEB" --clobber
