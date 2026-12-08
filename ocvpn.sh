@@ -38,7 +38,7 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.6.0"
+OCVPN_VERSION="1.6.1"
 # Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
@@ -1764,6 +1764,7 @@ ROTATE_PATTERNS=(
     "HTTP 429"
     "usage limit.*reset in"
     "account_rate_limit"
+    "Invalid credential"
 )
 EXCLUDE_PATTERNS=(
     "ollama"
@@ -1972,6 +1973,9 @@ except Exception:
         if [[ "$is_geo" -eq 1 ]]; then
             blocked_count=$((blocked_count+1))
             warn "  $short_model: GEO-BLOCK (HTTP $http_code)"
+        elif [[ "$http_code" == "401" ]] || printf '%s' "$lower_body" | grep -qiE "invalid credential|authentication_error" 2>/dev/null; then
+            blocked_count=$((blocked_count+1))
+            warn "  $short_model: AUTH/BAD-NODE (HTTP $http_code)"
         else
             # 500/502/timeout — проблемы сервера, не geo
             ok_count=$((ok_count+1))
@@ -2156,7 +2160,7 @@ reset_opencode_conns() {
     [[ -n "$ips" ]] || return 0
     while IFS= read -r ip; do
         [[ -z "$ip" ]] && continue
-        ss -K dst "$ip" dport = :443 2>/dev/null || true
+        ss -K dst "$ip" dport = :443 >/dev/null 2>&1 || true
         n=$((n + 1))
     done <<< "$ips"
     [[ $n -gt 0 ]] && log "  сброшены активные соединения opencode ($n) — новый IP применится сразу"
