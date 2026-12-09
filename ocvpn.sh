@@ -867,24 +867,34 @@ POOLARR
 }
 
 emit_balanced_config() {
-    local nodes_file="$1" tmp="$2"
+    local nodes_file="$1" tmp="$2" gnodes_file="${3:-}"
     [[ -r "$nodes_file" ]] || { err "balanced: нет файла нод $nodes_file"; return 1; }
-    local strategy probe interval
+    local strategy probe interval google_probe
     strategy="$(balance_strategy)"
     probe="${OCVPN_BALANCE_PROBE_URL:-https://api.opencode.ai}"
     interval="${OCVPN_BALANCE_PROBE_INTERVAL:-30s}"
+    google_probe="${OCVPN_GOOGLE_PROBE_URL:-https://www.google.com/generate_204}"
     mkdir -p "$tmp" || return 1
-    python3 - "$nodes_file" "$tmp/config.json" "$strategy" "$probe" "$interval" "$SOCKS_PORT" "$HTTP_PORT" "$REDIRECT_PORT" "${OCVPN_API_PORT:-10085}" <<'BALPY'
+    python3 - "$nodes_file" "$tmp/config.json" "$strategy" "$probe" "$interval" "$SOCKS_PORT" "$HTTP_PORT" "$REDIRECT_PORT" "${OCVPN_API_PORT:-10085}" "$gnodes_file" "$google_probe" <<'BALPY'
 import json
+import os
 import sys
 
-nodes_file, out, strategy, probe, interval, socks, http, red, api = sys.argv[1:10]
+nodes_file, out, strategy, probe, interval, socks, http, red, api, gnodes_file, google_probe = sys.argv[1:12]
 try:
     nodes = json.load(open(nodes_file, encoding="utf-8"))
 except Exception:
     sys.exit("emit_balanced_config: bad nodes json")
 if not isinstance(nodes, list) or not nodes:
     sys.exit("emit_balanced_config: no nodes")
+gnodes = []
+if gnodes_file and os.path.exists(gnodes_file):
+    try:
+        gnodes = json.load(open(gnodes_file, encoding="utf-8"))
+    except Exception:
+        gnodes = []
+    if not isinstance(gnodes, list):
+        gnodes = []
 
 private = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
            "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
@@ -903,7 +913,7 @@ cfg = {
         {"tag": "api", "port": int(api), "listen": "127.0.0.1",
          "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"}},
     ],
-    "outbounds": nodes + [{"tag": "direct", "protocol": "freedom"}],
+    "outbounds": nodes + gnodes + [{"tag": "direct", "protocol": "freedom"}],
     "burstObservatory": {
         "subjectSelector": ["node-"],
         "pingConfig": {"destination": probe, "interval": interval, "timeout": "5s",
@@ -922,6 +932,13 @@ cfg = {
         ],
     },
 }
+if gnodes:
+    cfg["observatory"] = {"subjectSelector": ["gnode-"], "probeUrl": google_probe,
+                          "probeInterval": interval, "enableConcurrency": True}
+    cfg["routing"]["balancers"].append({"tag": "google", "selector": ["gnode-"],
+                                        "strategy": {"type": strategy}})
+    cfg["routing"]["rules"].insert(-1, {"type": "field", "domainSuffix": ["google.com"],
+                                        "network": "tcp,udp", "balancerTag": "google"})
 json.dump(cfg, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 BALPY
 }
@@ -2540,7 +2557,7 @@ rebuild_balanced_pool() {
     log "balanced: пересобираю пул…"
     fetch_subscription || return 1
     merge_dynamic_subs
-    local n outdir gen cnt
+    local n outdir gen cnt gnodes
     n="$(balance_pool_size)"
     outdir="$TMPDIR/balanced"; mkdir -p "$outdir" || return 1
     if [[ "${OCVPN_ZERO_GAP:-0}" != "0" ]] && [[ "$(balance_strategy)" == "roundRobin" ]] && api_available; then
@@ -2562,7 +2579,10 @@ rebuild_balanced_pool() {
         err "balanced: валидных нод < 3 — оставляю текущий пул"
         return 1
     fi
-    emit_balanced_config "$outdir/nodes.json" "$outdir" || return 1
+    gnodes="$outdir/gnodes.json"; rm -f "$gnodes"
+    OCVPN_BALANCE_PROBE_URL="https://www.google.com/generate_204" OCVPN_BALANCE_VALIDATE=1 \
+        build_balanced_nodes "$SUBS_FILE" "$gnodes" "${OCVPN_GOOGLE_POOL:-3}" "gnode-" >/dev/null 2>&1 || true
+    emit_balanced_config "$outdir/nodes.json" "$outdir" "$gnodes" || return 1
     if [[ -n "${XRAY_PID:-}" ]] && kill -0 "$XRAY_PID" 2>/dev/null; then
         kill "$XRAY_PID" 2>/dev/null || true
         wait "$XRAY_PID" 2>/dev/null || true
@@ -2635,7 +2655,7 @@ start_watch_if_enabled() {
 }
 
 run_balanced() {
-    local n outdir nodes code ok=0 i
+    local n outdir nodes code ok=0 i gnodes
     n="$(balance_pool_size)"
     outdir="$TMPDIR/balanced"
     rm -rf "$outdir"; mkdir -p "$outdir" || return 1
@@ -2647,7 +2667,10 @@ run_balanced() {
         err "balanced: валидных нод < 3 — откат на одиночный ключ"
         return 1
     fi
-    emit_balanced_config "$outdir/nodes.json" "$outdir" || return 1
+    gnodes="$outdir/gnodes.json"; rm -f "$gnodes"
+    OCVPN_BALANCE_PROBE_URL="https://www.google.com/generate_204" OCVPN_BALANCE_VALIDATE=1 \
+        build_balanced_nodes "$SUBS_FILE" "$gnodes" "${OCVPN_GOOGLE_POOL:-3}" "gnode-" >/dev/null 2>&1 || true
+    emit_balanced_config "$outdir/nodes.json" "$outdir" "$gnodes" || return 1
     "$XRAY_BIN" run -c "$outdir/config.json" &>/dev/null &
     XRAY_PID=$!
     sleep 2

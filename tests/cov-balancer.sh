@@ -25,6 +25,7 @@ check "balanced: приватные IP -> direct" "1" "$(jget "$d/config.json" "
 check "balanced: api services" "HandlerService,RoutingService" "$(jget "$d/config.json" "','.join(d['api']['services'])")"
 check "balanced: api inbound" "1" "$(jget "$d/config.json" "sum(1 for i in d['inbounds'] if i.get('tag')=='api')")"
 check "balanced: api rule" "1" "$(jget "$d/config.json" "sum(1 for r in d['routing']['rules'] if r.get('inboundTag')==['api'] and r.get('outboundTag')=='api')")"
+check "balanced: без gnodes нет observatory" "0" "$(jget "$d/config.json" "1 if 'observatory' in d else 0")"
 
 # --- observatory: фоновый health-check ---
 check "balanced: burstObservatory есть" "1" "$(jget "$d/config.json" "1 if 'burstObservatory' in d else 0")"
@@ -79,5 +80,14 @@ check "balanced: пустой список -> rc1" "1" "$rc"
 d="$(mk)"; nodes_file "$d"
 OCVPN_BALANCE_STRATEGY=leastLoad emit_balanced_config "$d/nodes.json" "$d" >/dev/null 2>&1
 check "balanced: leastLoad" "leastLoad" "$(jget "$d/config.json" "d['routing']['balancers'][0]['strategy']['type']")"
+
+# --- google-пул: отдельный observatory + balancer + правило ---
+d="$(mk)"; nodes_file "$d"
+printf '%s' '[{"tag":"gnode-1","protocol":"freedom"}]' > "$d/gnodes.json"
+OCVPN_BALANCE_STRATEGY=leastPing emit_balanced_config "$d/nodes.json" "$d" "$d/gnodes.json" >/dev/null 2>&1
+check "balanced: google observatory" "1" "$(jget "$d/config.json" "1 if 'observatory' in d else 0")"
+check "balanced: google balancer" "1" "$(jget "$d/config.json" "sum(1 for b in d['routing']['balancers'] if b['tag']=='google')")"
+check "balanced: google rule" "1" "$(jget "$d/config.json" "sum(1 for r in d['routing']['rules'] if r.get('balancerTag')=='google' and r.get('domainSuffix'))")"
+check "balanced: gnode outbound" "1" "$(jget "$d/config.json" "sum(1 for o in d['outbounds'] if o.get('tag')=='gnode-1')")"
 
 finish
