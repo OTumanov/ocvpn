@@ -3,7 +3,22 @@
 Прозрачная маршрутизация эндпоинтов [opencode](https://opencode.ai) и провайдеров
 моделей через VLESS-VPN. Весь остальной трафик хоста не затрагивается.
 
-**Текущая версия: v1.6.4 — сбалансированный демон.**
+**Текущая версия: v1.7.0 — сбалансированный демон.**
+
+## Что нового в v1.7.0
+
+- **Секреты в логах.** Лог `0600`, ссылки подписок маскируются (`схема://хост/…`);
+  токен подписки больше не попадает в `ps aux` при `sudo` (передаётся через
+  `OCVPN_SUBS_URL` + `--preserve-env`).
+- **`OCVPN_MODEL_PROBE=0`.** Отключает чтение `auth.json`/`opencode.db` и ping
+  free-моделей opencode.
+- **Сеть.** Прозрачный inbound слушает `127.0.0.1:12345` (REDIRECT работает),
+  `stop_all` убивает только свой процесс, а не `vim/ssh ocvpn`.
+- **Ротация.** Карантин старых нод ставится только после успешной пересборки пула;
+  при неудаче старый пул остаётся рабочим.
+- **Статус.** `--status` показывает `пул: N нод`, `probe-xray`, `вотчдоги`
+  (только процессы текущего пользователя).
+- **Релиз.** `UMask=0077`, logrotate в `.deb`, тесты покрытия ≥95%.
 
 ## Что нового в v1.6.0
 
@@ -110,20 +125,20 @@ ocvpn --rm-host example.com    # убрать домен
 
 ```bash
 # вариант 1: gh CLI
-gh release download v1.6.4 -R OTumanov/ocvpn --pattern 'ocvpn-*.deb'
-sudo dpkg -i ocvpn-1.6.4-all.deb
+gh release download v1.7.0 -R OTumanov/ocvpn --pattern 'ocvpn-*.deb'
+sudo dpkg -i ocvpn-1.7.0-all.deb
 
 # вариант 2: прямой URL
-curl -L -o ocvpn-1.6.4-all.deb \
-  https://github.com/OTumanov/ocvpn/releases/download/v1.6.4/ocvpn-1.6.4-all.deb
-sudo dpkg -i ocvpn-1.6.4-all.deb
+curl -L -o ocvpn-1.7.0-all.deb \
+  https://github.com/OTumanov/ocvpn/releases/download/v1.7.0/ocvpn-1.7.0-all.deb
+sudo dpkg -i ocvpn-1.7.0-all.deb
 
 sudo systemctl enable --now ocvpn     # запустить демон
 ```
 
-Релиз: <https://github.com/OTumanov/ocvpn/releases/tag/v1.6.4> (ассеты
-`ocvpn-1.6.4-all.deb` и `SHA256SUMS`). Копия деба также лежит в репозитории:
-`release/ocvpn-1.6.4-all.deb`.
+Релиз: <https://github.com/OTumanov/ocvpn/releases/tag/v1.7.0> (ассеты
+`ocvpn-1.7.0-all.deb` и `SHA256SUMS`). Копия деба также лежит в репозитории:
+`release/ocvpn-1.7.0-all.deb`.
 
 `postinst` включает сервис, ставит команду `/ocvpn` в opencode и предлагает
 установить opencode, если его нет.
@@ -158,7 +173,7 @@ https://github.com/OTumanov/ocvpn/blob/main/AGENTS.md
 ```bash
 sudo systemctl enable --now ocvpn
 ocvpn --status                         # ключ, порты, маршруты, вотчдог
-ocvpn --version                        # ocvpn 1.6.4
+ocvpn --version                        # ocvpn 1.7.0
 ```
 
 Проверить, что трафик реально идёт через VPN:
@@ -361,7 +376,7 @@ OCVPN_COV_LIST=1 bash tests/coverage.sh   # список непокрытых с
 ## Сборка пакетов
 
 ```bash
-bash packaging/debian/build.sh 1.6.4   # dist/ocvpn-1.6.4-all.deb
+bash packaging/debian/build.sh 1.7.0   # dist/ocvpn-1.7.0-all.deb
 bash packaging/macos/build-pkg.sh      # .pkg (только на Mac)
 ```
 
