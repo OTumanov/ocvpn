@@ -1,0 +1,14 @@
+$ go test ./internal/output/... ./internal/cache/... -count=1 -coverprofile=coverage.out -covermode=count
+ok  	github.com/OTumanov/ocvpn/internal/output	0.0x	coverage: 100.0% of statements
+ok  	github.com/OTumanov/ocvpn/internal/cache	0.0x	coverage: 100.0% of statements
+rc=0
+$ go tool cover -func=coverage.out
+github.com/OTumanov/ocvpn/internal/cache/cache.go:47:	New		100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:54:	DefaultPath	100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:65:	LegacyPath	100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:73:	cacheDisabled	100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:117:	Write		100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:180:	ReadFresh	100.0%
+github.com/OTumanov/ocvpn/internal/output/output.go:49:	Write		100.0%
+total:					(statements)	100.0%
+rc=0

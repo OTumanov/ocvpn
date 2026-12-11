@@ -1,0 +1,20 @@
+T8 RED — состояние «до правки» (ветка feat/ocvpn-probe, пакеты internal/output и internal/cache отсутствуют).
+
+Нет internal/output/, нет internal/cache/, ни Write для nodes.json, ни кэша.
+Соответственно:
+- go test ./internal/output/... — пакет не существует.
+- go test ./internal/cache/... — пакет не существует.
+- Нет записи nodes.json с тегами prefix+N, нет атомарной записи, нет прав 0644.
+- Нет NDJSON-кэша с версией v, нет чтения fresh-записей, нет тёплого старта,
+  нет очистки tmp, нет прав 0600, нет fallback на старый путь.
+
+Требования плана §T8 и §2.2/§2.3:
+- internal/output: Write(path, outs []convert.Outbound, prefix string) error —
+  массив outbound'ов в порядке принятия, теги prefix+N (1..N), атомарно (tmp+rename),
+  права 0644, пустой массив → валидный [].
+- internal/cache: NDJSON {"uri","host","port","ts","outbound","v"};
+  путь ${OCVPN_STATE_DIR:-$HOME/.local/share/ocvpn}/balance_cache.ndjson;
+  OCVPN_CACHE=0 — чтение/запись отключены; Write атомарно, права 0600;
+  ReadFresh(ttl) — только записи с текущей v, возраст по ts, битые строки пропускаются,
+  дубли host:port схлопываются; тёплый старт отдаёт полные outbound'ы;
+  fallback на $TMPDIR/balance_cache.ndjson один раз.

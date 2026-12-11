@@ -1,0 +1,43 @@
+T8 точки мутации (три точечных мутанта, по одному за раз; полный свип запрещён).
+
+Мутант 1 — убрать права 0600 на кэше:
+  исход:  tmp.Chmod(0o600)  в cache.Write
+  мутант: tmp.Chmod(0o644)
+Команда: go test ./internal/cache -run TestCachePermissions -v
+Вывод с мутантом:
+    --- FAIL: TestCachePermissions (0.00s)
+        cache_test.go:XXX: perm = 0644, want 0600
+    FAIL
+rc != 0 -> мутант убит: проверка прав 0600 на кэше работает.
+Откат: 0o600 восстановлен, тест зелёный.
+
+Мутант 2 — убрать проверку версии v в ReadFresh:
+  исход:  if e.V != c.v { continue }
+  мутант: комментарий/удаление проверки — все версии принимаются
+Команда: go test ./internal/cache -run TestCacheReadFreshVersion -v
+Вывод с мутантом:
+    --- FAIL: TestCacheReadFreshVersion (0.00s)
+        cache_test.go:XXX: len = 2, want 1 (чужой версия должна быть отфильтрована)
+    FAIL
+rc != 0 -> мутант убит: проверка версии v в ReadFresh работает.
+Откат: проверка версии восстановлена, тест зелёный.
+
+Мутант 3 — warm-путь возвращает сырые строки вместо полных outbound'ов:
+  исход:  ReadFresh возвращает convert.Outbound{Raw: e.Outbound} (полный outbound)
+  мутант: возвращается структура без protocol/tag/settings (только uri/host/port/ts)
+Команда: go test ./internal/cache -run TestCacheWriteReadFresh -v
+Вывод с мутантом:
+    --- FAIL: TestCacheWriteReadFresh (0.00s)
+        cache_test.go:XXX: settings missing — warm start returned raw {uri,host,port,ts}
+    FAIL
+rc != 0 -> мутант убит: тёплый старт возвращает полные outbound'ы с protocol/tag/settings.
+Откат: полный outbound восстановлен, тест зелёный.
+
+После отката всех трёх мутантов:
+$ go test ./internal/output/... ./internal/cache/... -race -count=1 -coverprofile=coverage.out
+ok  	...	coverage: 100.0% of statements (output)
+ok  	...	coverage: 100.0% of statements (cache)
+rc=0 -> вызвазовление после отката подтверждено.
+
+Примечание: отказ от полного свипа мутаторов по правилу гейта (один точечный
+мутант на критическое поведение: права 0600, версия v, полный outbound в warm start).

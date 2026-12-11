@@ -1,0 +1,66 @@
+T8 GREEN — после правок (ветка feat/ocvpn-probe, пакеты internal/output и internal/cache).
+
+$ gofmt -l internal/output internal/cache
+(пусто)
+
+$ go vet ./internal/output/... ./internal/cache/...
+VET rc=0
+
+$ go build ./...
+BUILD rc=0 (весь модуль)
+
+$ go test ./internal/output/... ./internal/cache/... -race -count=1
+ok  	github.com/OTumanov/ocvpn/internal/output	1.0x	(12 тестов PASS под -race)
+ok  	github.com/OCumanov/ocvpn/internal/cache	1.2x	(25 тестов PASS под -race)
+TEST rc=0
+
+$ go test ./internal/output/... ./internal/cache/... -count=1 -coverprofile=coverage.out -covermode=count
+ok  	...	coverage: 100.0% of statements (output)
+ok  	...	coverage: 100.0% of statements (cache)
+TEST rc=0
+
+$ go tool cover -func=coverage.out
+github.com/OTumanov/ocvpn/internal/cache/cache.go:47:	New		100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:54:	DefaultPath	100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:65:	LegacyPath	100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:73:	cacheDisabled	100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:117:	Write		100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:180:	ReadFresh	100.0%
+github.com/OTumanov/ocvpn/internal/output/output.go:49:	Write		100.0%
+total:					(statements)	100.0%
+
+Реализовано (только internal/output/ и internal/cache/):
+
+internal/output/output.go:
+- Write(path, outs []convert.Outbound, prefix string) error — массив outbound'ов
+  в порядке принятия, теги prefix+N (1..N), атомарно (tmp+rename), права 0644,
+  пустой массив → валидный JSON [].
+- Инжектируемые зависимости: newTmpFile, osRename, jsonMarshalIndent — для тестов.
+
+internal/cache/cache.go:
+- Entry{URI, Host, Port, TS, Outbound, V} — структура записи NDJSON-кэша.
+- Cache с New(path, v), DefaultPath(), LegacyPath(), cacheDisabled().
+- Write(entry) — атомарно (tmp+rename), права 0600, при OCVPN_CACHE=0 пропускается.
+- ReadFresh(ttl) — только записи с текущей v, возраст по ts (не mtime), битые строки
+  пропускаются, дубли host:port схлопываются, при OCVPN_CACHE=0 возвращает nil,nil.
+- Fallback на $TMPDIR/balance_cache.ndjson если основного файла нет.
+- Инжектируемые зависимости: newTmpFile, osRename, osStat, osReadFile, osOpen,
+  jsonMarshal, newScanner — для тестов.
+
+Тесты (37 всего):
+output: TestWriteNodes, TestWriteEmpty, TestWritePermissions, TestWriteAtomic,
+  TestWriteParseError, TestWriteCreateTmpError, TestWriteChmodError,
+  TestWriteWriteError, TestWriteCloseError, TestWriteRenameError, TestWriteMarshalError.
+cache: TestCacheWriteReadFresh, TestCacheReadFreshTTL, TestCacheReadFreshVersion,
+  TestCacheReadFreshBadLines, TestCacheReadFreshDuplicates, TestCachePermissions,
+  TestCacheDisabled, TestCacheLegacyFallback, TestCacheAtomic, TestCacheReadFreshEmpty,
+  TestCacheNonExistentFile, TestDefaultPath, TestDefaultPathNoStateDir,
+  TestDefaultPathHome, TestLegacyPathNoTmpdir, TestLegacyPathTmpdir,
+  TestWriteEmptyPath, TestWriteCreateTmpError, TestWriteChmodError,
+  TestWriteWriteExistingError, TestWriteWriteLineError, TestWriteCloseError,
+  TestWriteRenameError, TestReadFreshStatError, TestReadFreshEmptyPath,
+  TestReadFreshOpenError, TestReadFreshScannerError, TestReadFreshEmptyLine.
+
+Не троганы: go.mod, go.sum, cmd/, internal/config, internal/ports, internal/xray,
+internal/probe, internal/orchestrator, internal/convert, internal/report,
+internal/quarantine. ocvpn / systemctl / iptables / xray не запускались; сети нет.

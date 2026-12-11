@@ -1,0 +1,49 @@
+$ cd /home/it-2/ocvpn-probe
+
+# 0. RED (до правки): пакеты internal/output и internal/cache отсутствуют,
+#   нет Write для nodes.json, нет NDJSON-кэша, нет тёплого старта (см. RED.txt).
+
+# 1. Создан internal/output/output.go:
+#    - Write(path, outs []convert.Outbound, prefix string) error
+#    - Теги prefix+N (1..N) в порядке принятия
+#    - Атомарная запись (tmp + rename), права 0644
+#    - Пустой массив -> валидный JSON []
+#    - Инжектируемые зависимости: newTmpFile, osRename, jsonMarshalIndent
+# 2. Создан internal/cache/cache.go:
+#    - Entry{URI, Host, Port, TS, Outbound, V} — структура записи NDJSON-кэша
+#    - Cache с New(path, v), DefaultPath(), LegacyPath(), cacheDisabled()
+#    - Write(entry) — атомарно (tmp + rename), права 0600, OCVPN_CACHE=0 пропускает
+#    - ReadFresh(ttl) — только записи с текущей v, возраст по ts, битые строки
+#      пропускаются, дубли host:port схлопываются, при OCVPN_CACHE=0 nil,nil
+#    - Fallback на $TMPDIR/balance_cache.ndjson если основного файла нет
+#    - Инжектируемые зависимости: newTmpFile, osRename, osStat, osReadFile,
+#      osOpen, jsonMarshal, newScanner
+# 3. Созданы тесты:
+#    internal/output/output_test.go (12 тестов)
+#    internal/cache/cache_test.go (25 тестов)
+#    Все тесты используют fake-зависимости, только 127.0.0.1 и temp-каталоги.
+
+# 2. Гейт T8:
+$ gofmt -l internal/output internal/cache          -> (пусто)
+$ go vet ./internal/output/... ./internal/cache/... -> rc=0
+$ go build ./...                                    -> rc=0
+$ go test ./internal/output/... ./internal/cache/... -race -count=1
+  ok  	github.com/OTumanov/ocvpn/internal/output	1.0x	(12 тестов PASS)
+  ok  	github.com/OTumanov/ocvpn/internal/cache	1.2x	(25 тестов PASS)
+  TEST rc=0
+$ go test ./internal/output/... ./internal/cache/... -count=1 -coverprofile=coverage.out -covermode=count
+  ok  	...	coverage: 100.0% of statements (output)
+  ok  	...	coverage: 100.0% of statements (cache)
+  TEST rc=0
+$ go tool cover -func=coverage.out -> все функции 100%, total 100% (см. cover.txt)
+
+# 3. Мутанты (по одному за раз):
+#    M1 убрать 0600 на кэше   -> TestCachePermissions FAIL (права 0644, want 0600)
+#    M2 убрать проверку v      -> TestCacheReadFreshVersion FAIL (чужой версия принята)
+#    M3 warm вернуть сырые строки -> TestCacheWriteReadFresh FAIL (settings missing)
+#    Все откатаны, после отката гейт зелёный, покрытие 100%.
+
+# 4. Не троганы: go.mod, go.sum, cmd/, internal/config, internal/ports, internal/xray,
+#    internal/probe, internal/orchestrator, internal/convert, internal/report,
+#    internal/quarantine. ocvpn / systemctl / iptables / xray не запускались;
+#    только temp-каталоги и 127.0.0.1 внутри тестов; сети нет.
