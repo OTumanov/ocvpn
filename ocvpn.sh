@@ -38,7 +38,7 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.7.2"
+OCVPN_VERSION="1.7.3"
 # Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
@@ -1855,6 +1855,7 @@ ROTATE_PATTERNS=(
     "usage limit.*reset in"
     "account_rate_limit"
     "Invalid credential"
+    "Access denied by security policy"
 )
 EXCLUDE_PATTERNS=(
     "ollama"
@@ -1869,6 +1870,8 @@ EXCLUDE_PATTERNS=(
 # поэтому ротируем, но только когда это реальная ошибка, а не текст, который
 # пользователь вставил в чат.
 GEO_BLOCK_PATTERNS=(
+    "HTTP 451"
+    "status 451"
     "not available in your country"
     "not available in your region"
     "not supported in your country"
@@ -2298,6 +2301,16 @@ pick_working_key() {
 # Сбросить уже открытые соединения opencode к эндпоинтам, чтобы новый exit IP
 # применился немедленно (keep-alive пулы держат старые сокеты). Нужен root;
 # без root — подсказка перезапустить opencode (терминал не нужен).
+# После активации маршрутов клиент (opencode) может успеть открыть прямые
+# соединения в окне перестройки iptables. Добиваем такие хвосты несколько раз.
+reset_opencode_conns_later() {
+    local d
+    for d in ${OCVPN_RESET_LOOP:-5 20 45}; do
+        [[ "$d" =~ ^[0-9]+$ ]] || continue
+        ( sleep "$d"; reset_opencode_conns ) >/dev/null 2>&1 &
+    done
+}
+
 reset_opencode_conns() {
     if [[ "$(id -u 2>/dev/null || echo 1)" != "0" ]]; then
         warn "Нет root: чтобы новый IP применился, перезапустите opencode (закрыть и открыть)."
@@ -2359,6 +2372,7 @@ activate_current() {
     mv "$tmp" "$ACTIVE_FILE"
     mark_version_ok
     reset_opencode_conns
+    reset_opencode_conns_later
 }
 
 # Ротация внутри держателя (по USR1 от --rotate/вотчдога).
@@ -2647,6 +2661,7 @@ rebuild_balanced_pool() {
             ACTIVE_LABEL="balanced-$n"; ACTIVE_HOST="balancer"; ACTIVE_PORT="$REDIRECT_PORT"; ACTIVE_EXIT_IP=""
             log "balanced: пул заменён через API (zero-gap)"
             reset_opencode_conns
+            reset_opencode_conns_later
             mark_version_ok
             return 0
         fi
@@ -2672,6 +2687,7 @@ rebuild_balanced_pool() {
     kill -0 "$XRAY_PID" 2>/dev/null || return 1
     ACTIVE_LABEL="balanced-$n"; ACTIVE_HOST="balancer"; ACTIVE_PORT="$REDIRECT_PORT"; ACTIVE_EXIT_IP=""
     reset_opencode_conns
+    reset_opencode_conns_later
     mark_version_ok
     return 0
 }

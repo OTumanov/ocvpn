@@ -301,6 +301,24 @@ check_true "tmpl: не трогал less ocvpn" test -z "$(grep '22222' "$WORK/k
 check_true "tmpl: не трогал ssh ocvpn"  test -z "$(grep '33333' "$WORK/km_pat.log")"
 check_true "tmpl: не трогал vim /usr/local/bin/ocvpn" test -z "$(grep '66666' "$WORK/km_pat.log")"
 
+# stop_all обязан использовать именно анкорированные шаблоны, а не широкую
+# маску `ocvpn(\.sh)?$` (иначе убиваются vim/less/ssh ocvpn).
+: > "$WORK/stop_patterns"
+(
+    source "$OCVPN_SCRIPT" >/dev/null 2>&1
+    trap - EXIT
+    _self_path() { printf '/usr/local/bin/ocvpn'; }
+    _kill_matching() { printf '%s\n' "$1" >> "$WORK/stop_patterns"; }
+    _kill_matching9() { :; }
+    ACTIVE_FILE="$WORK/stop-active"; WATCH_PIDFILE="$WORK/stop-watch"
+    LAST_ROTATE_FILE="$WORK/stop-last"; REASON_FILE="$WORK/stop-reason"; ROTATE_HOUR_FILE="$WORK/stop-hour"
+    stop_all
+) 2>/dev/null || true
+check_true "stop_all: есть анкор ^bash \$self" grep -qxF '^bash /usr/local/bin/ocvpn( |$)' "$WORK/stop_patterns"
+check_true "stop_all: есть анкор ^\$self" grep -qxF '^/usr/local/bin/ocvpn( |$)' "$WORK/stop_patterns"
+check_true "stop_all: нет широкой маски ocvpn(\.sh)?$" \
+    test -z "$(grep -F 'ocvpn(\.sh)?$' "$WORK/stop_patterns")"
+
 echo "=== [S-h] pf_remove_refs (снятие наследия <=1.5.6) ==="
 printf 'rdr-anchor "x" %s\nanchor "y" %s\npass all\n' "$PF_MARK" "$PF_MARK" > "$PF_CONF"
 pf_remove_refs; rc=$?

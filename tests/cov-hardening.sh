@@ -255,6 +255,18 @@ _out="$( id() { echo 0; }; OCVPN_OS=Darwin OCVPN_RESET_IPS=$'1.2.3.4' reset_open
 check "reset_opencode_conns macOS: без рвания соединений, с подсказкой" "1" \
     "$(printf '%s' "$_out" | grep -c 'уже открытые в opencode')"
 
+echo "=== [16b] reset_opencode_conns_later: повторные сбросы ==="
+: > "$WORK/later.log"
+reset_opencode_conns() { printf 'x\n' >> "$WORK/later.log"; }
+OCVPN_RESET_LOOP="0 0 0" reset_opencode_conns_later
+sleep 0.5
+check "later: три повторных сброса" "3" "$(grep -c . "$WORK/later.log")"
+: > "$WORK/later.log"
+OCVPN_RESET_LOOP="bad 0" reset_opencode_conns_later
+sleep 0.3
+check "later: нечисловые задержки пропущены" "1" "$(grep -c . "$WORK/later.log")"
+eval "$SAVE_RESET"
+
 # ===========================================================================
 echo "=== [17] HOME по умолчанию / Linux-ветка _default_home ==="
 check "_default_home Linux" "/root" "$( uname() { echo Linux; }; _default_home )"

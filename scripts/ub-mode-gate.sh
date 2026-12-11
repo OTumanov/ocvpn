@@ -78,6 +78,19 @@ grep -q '^## crapper' "$TOOLS" || fail "tools.txt: нет блока crapper"
 grep -q '^## dryer' "$TOOLS" || fail "tools.txt: нет блока dryer"
 grep -q '^## mutator' "$TOOLS" || fail "tools.txt: нет блока mutator"
 
+# bash-субституты: dryer/mutator bash не умеют, поэтому дубли и точечные
+# мутации проверяются отдельными скриптами и обязательны для гейта.
+note "bash duplicates…"
+python3 scripts/bash-dups.py > .metrics/bash-dups.txt 2>&1 || {
+    cat .metrics/bash-dups.txt >&2
+    fail "есть дубликаты >= 0.8 (см. .metrics/bash-dups.txt)"
+}
+note "bash targeted mutants…"
+bash scripts/bash-mutants.sh > .metrics/bash-mutants.txt 2>&1 || {
+    cat .metrics/bash-mutants.txt >&2
+    fail "есть выжившие мутанты (см. .metrics/bash-mutants.txt)"
+}
+
 note "полный tests/run.sh…"
 if ! bash tests/run.sh 180 > .metrics/gate-tests.txt 2>&1; then
     tail -20 .metrics/gate-tests.txt >&2

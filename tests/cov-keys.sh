@@ -479,6 +479,10 @@ check "limit exclude Forbidden -> 1" "1" "$(is_rotatable_limit '429 Forbidden'; 
 check "limit random -> 1" "1" "$(is_rotatable_limit 'all good'; echo $?)"
 check "limit geo error -> 0" "0" "$(is_rotatable_limit 'level=ERROR cause="AI.Error: This model is not available in your country"'; echo $?)"
 check "limit geo в чате -> 1" "1" "$(is_rotatable_limit 'level=INFO message="пользователь: This model is not available in your country"'; echo $?)"
+check "limit 451 -> 0 (геоблок)" "0" \
+    "$(is_rotatable_limit 'level=ERROR cause="AI.Error: Provider request failed with HTTP 451 (POST https://integrate.api.nvidia.com/v1/chat/completions)"'; echo $?)"
+check "limit security policy -> 0" "0" \
+    "$(is_rotatable_limit 'level=ERROR cause="AI.Error: Access denied by security policy."'; echo $?)"
 check "geo-страна RU -> 0" "0" "$(country_blocked RU; echo $?)"
 check "geo-страна ru (регистр) -> 0" "0" "$(country_blocked ru; echo $?)"
 check "geo-страна DE -> 1" "1" "$(country_blocked DE; echo $?)"
