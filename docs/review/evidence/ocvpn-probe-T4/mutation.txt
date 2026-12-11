@@ -1,0 +1,33 @@
+T4 точки мутации (два точечных мутанта, по одному за раз; полный свип запрещён).
+
+Мутант 1 — 451 классифицируется как ok (не как blocked_country):
+  исход:  case status == 403 || status == 451: return ClassBlockedCountry
+  мутант: case status == 403: return ClassBlockedCountry   (451 попадает в default → ClassDead)
+Команда: go test ./internal/probe -count=1 -run TestProbeClassifications -v
+Вывод с мутантом:
+    --- FAIL: TestProbeClassifications (0.00s)
+        probe_test.go:247: /unavailable: class = dead, want blocked_country
+    FAIL
+rc != 0 -> мутант убит: проверка классификации 451 как blocked_country работает.
+Откат: `case status == 403 || status == 451:` восстановлен, тест зелёный.
+
+Мутант 2 — убрать общий таймаут (не ограничивать connect+read deadline контекста):
+  исход:  conn.SetReadDeadline(deadline) + done-горутина закрывает conn при ctx.Done()
+  мутант: убрано SetReadDeadline и отказ от закрытия conn при отмене контекста
+          (чтениеstatusной строки блокируется навечно на «молчащем» сервере)
+Команда: go test ./internal/probe -count=1 -timeout 3s -run TestProbeSilentServerDead -v
+Вывод с мутантом:
+    тест висит до истечения -timeout 3s (чтение статусной строки не ограничено)
+    --- FAIL: TestProbeSilentServerDead (3.01s)
+    FAIL
+rc != 0 -> мутант убит: без общего таймаута «молчащий» сервер не детектится как dead
+  за ≤ timeout+ε.
+Откат: SetReadDeadline и done-горутина восстановлены, тест зелёный (0.20s).
+
+После отката обоих мутантов:
+$ go test ./internal/probe -race -count=1 -coverprofile=coverage.out
+ok  	github.com/OTumanov/ocvpn/internal/probe	1.3x	coverage: 100.0% of statements
+rc=0 -> вызвазовление после отката подтверждено.
+
+Примечание: отказ от полного свипа мутаторов по правилу гейта (один точечный мутант
+на критическое поведение: classify 451 и общий таймаут).

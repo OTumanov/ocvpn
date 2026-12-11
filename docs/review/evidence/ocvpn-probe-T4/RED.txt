@@ -1,0 +1,18 @@
+T4 RED — состояние «до правки» (ветка feat/ocvpn-probe, пакет internal/probe отсутствует).
+
+Нет internal/probe/, ни probe-клиента:
+- go test ./internal/probe -> пакет не существует, нет Probe/Result/Class.
+- Нет SOCKS5-клиента (CONNECT no-auth), нет классификации 2xx/3xx/403/451/000,
+  нет единого контекста connect+read, нет тестов.
+
+Требования плана §T4:
+- Probe(ctx context.Context, socksAddr, targetURL string) (Result, error) в
+  internal/probe/probe.go; Result{Status int, Class Class, Latency time.Duration};
+- без внешних зависимостей: минимальный SOCKS5 CONNECT (no-auth) реализован
+  самостоятельно, затем HTTP GET через полученный conn; нет правок go.mod/go.sum;
+- таймаут — общий на весь probe (connect + read ≤ timeout), не 12 с;
+- классификация строго: 2xx/3xx → ClassOK; 403/451 → ClassBlockedCountry;
+  всё остальное и 000/timeout → ClassDead;
+- тесты: httptest.Server + локальный SOCKS5-стаб (accept → dial target → relay);
+  кейсы 200/302/403/451/500, «сервер принимает и молчит» → dead за ≤ timeout+ε,
+  закрытый SOCKS-порт → dead, отмена контекста; без сети наружу.

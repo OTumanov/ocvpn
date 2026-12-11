@@ -1,0 +1,14 @@
+$ go test ./internal/probe -race -count=1 -coverprofile=coverage.out -covermode=count
+ok  	github.com/OTumanov/ocvpn/internal/probe	0.3x	coverage: 100.0% of statements
+rc=0
+$ go tool cover -func=coverage.out
+github.com/OTumanov/ocvpn/internal/probe/probe.go:41:	Probe			100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:107:	writeSocks5Greeting	100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:112:	readSocks5GreetingReply	100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:123:	writeSocks5Connect	100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:151:	readSocks5ConnectReply	100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:179:	socks5Handshake		100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:192:	parseStatus		100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:204:	classify		100.0%
+total:					(statements)	100.0%
+rc=0

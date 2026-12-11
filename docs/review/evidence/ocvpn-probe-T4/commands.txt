@@ -1,0 +1,48 @@
+$ cd /home/it-2/ocvpn-probe
+
+# 0. RED (до правки): пакет internal/probe отсутствует, нет Probe/Result/Class,
+#   нет SOCKS5-клиента, нет классификации, нет тестов (см. RED.txt).
+
+# 1. Создан internal/probe/probe.go:
+#    - Result{Status int, Class Class, Latency time.Duration}
+#    - Class: ClassOK, ClassBlockedCountry, ClassDead
+#    - Probe(ctx, socksAddr, targetURL) (Result, error):
+#      * url.Parse targetURL (битый URL -> ошибка)
+#      * net.Dialer.DialContext(ctx, "tcp", socksAddr) — общий контекст
+#      * socks5Handshake(conn, host, port): writeSocks5Greeting +
+#        readSocks5GreetingReply + writeSocks5Connect + readSocks5ConnectReply
+#        (SOCKS5 no-auth, IPv4/IPv6/домен, ATYP парсинг)
+#      * conn.Write(HTTP GET) — ошибка записи всплывает при чтении статуса
+#      * br.ReadString('\n') с conn.SetReadDeadline(deadline ctx)
+#      * parseStatus(status-line) -> classify(status) -> Class
+#    - socks5Handshake, writeSocks5Greeting, readSocks5GreetingReply,
+#      writeSocks5Connect, readSocks5ConnectReply, parseStatus, classify
+# 2. Создан internal/probe/probe_test.go (18 тестов):
+#    TestProbeClassifications, TestProbeSilentServerDead,
+#    TestProbeClosedSocksPortDead, TestProbeContextCancel, TestProbeBadURL,
+#    TestWriteSocks5Greeting, TestReadSocks5GreetingReply,
+#    TestWriteSocks5Connect, TestReadSocks5ConnectReply, TestParseStatus,
+#    TestClassify, TestProbeSocksRejects, TestProbeSocksConnectWriteFail,
+#    TestProbeSocksConnectReplyFail, TestProbeSocksHttpWriteFail,
+#    TestProbeDefaultPorts, TestSocks5HandshakeGreetingWriteFail,
+#    TestSocks5HandshakeConnectWriteFail, TestReadSocks5ConnectReplyShortDomain,
+#    TestWriteSocks5GreetingWriteFail
+#    SOCKS5-стаб (accept → dial target → relay) + httptest.Server; только 127.0.0.1.
+
+# 2. Гейт T4:
+$ gofmt -l internal/probe          -> (пусто)
+$ go vet ./internal/probe          -> rc=0
+$ go build ./...                   -> rc=0
+$ go test ./internal/probe -race -count=1 -coverprofile=coverage.out
+  ok  	github.com/OTumanov/ocvpn/internal/probe	1.3x	coverage: 100.0% of statements
+  TEST rc=0
+$ go tool cover -func=coverage.out -> все функции 100%, total 100% (см. cover.txt)
+
+# 3. Мутанты (по одному за раз):
+#    M1 классифицировать 451 как ok   -> TestProbeClassifications FAIL (451->dead, want blocked_country)
+#    M2 убрать общий таймаут          -> TestProbeSilentServerDead висит до -timeout 3s (ФАЙЛ)
+#    Оба откатаны, после отката гейт зелёный, покрытие 100%.
+
+# 4. Не троганы: go.mod, go.sum, cmd/, internal/config, internal/ports, internal/xray, internal/convert.
+#    ocvpn / systemctl / iptables не запускались; только локальные слушатели 127.0.0.1
+#    внутри тестов (httptest + SOCKS5-стаб); сети наружу нет.

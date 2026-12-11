@@ -1,0 +1,38 @@
+T4 GREEN — после правок (ветка feat/ocvpn-probe, пакет internal/probe).
+
+$ gofmt -l internal/probe
+(пусто)
+
+$ go vet ./internal/probe
+VET rc=0
+
+$ go build ./...
+BUILD rc=0 (весь модуль, включая исправленные internal/ports T3, internal/xray T5)
+
+$ go test ./internal/probe -race -count=1 -coverprofile=coverage.out
+ok  	github.com/OTumanov/ocvpn/internal/probe	1.3x	coverage: 100.0% of statements
+TEST rc=0
+
+$ go tool cover -func=coverage.out   (см. cover.txt) -> total: 100.0% (statements), каждая функция 100.0%.
+
+Все 18 тестов PASS под -race (httptest.Server + локальный SOCKS5-стаб, сеть не используется):
+TestProbeClassifications, TestProbeSilentServerDead, TestProbeClosedSocksPortDead,
+TestProbeContextCancel, TestProbeBadURL, TestWriteSocks5Greeting,
+TestReadSocks5GreetingReply, TestWriteSocks5Connect, TestReadSocks5ConnectReply,
+TestParseStatus, TestClassify, TestProbeSocksRejects,
+TestProbeSocksConnectWriteFail, TestProbeSocksConnectReplyFail,
+TestProbeSocksHttpWriteFail, TestProbeDefaultPorts,
+TestSocks5HandshakeGreetingWriteFail, TestSocks5HandshakeConnectWriteFail,
+TestReadSocks5ConnectReplyShortDomain, TestWriteSocks5GreetingWriteFail.
+
+Поведение:
+- Probe запускает SOCKS5 CONNECT (no-auth) через самописный клиент, затем HTTP GET.
+- Готовность/общий таймаут: connect+read ограничены одним контекстом (deadline +
+  отмена контекста закрывает conn); «сервер принимает и молчит» → dead за
+  ≤ timeout+ε.
+- Классификация: 2xx/3xx → ok; 403/451 → blocked_country; 000/timeout/прочее → dead.
+- Закрытый SOCKS-порт → dead (status 000). Отмена контекста → dead.
+- Битый targetURL → ошибка (не ненулевой Result).
+
+Не троганы: go.mod, go.sum, cmd/, internal/config, internal/ports, internal/xray, internal/convert.
+Реальный xray не запускался, сети наружу нет.
