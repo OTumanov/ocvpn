@@ -26,7 +26,8 @@ https://b.example/sub" "$out"
 # --- файл только из комментариев -> публичный fallback ---
 printf '# only comment\n' > "$HOME_D/.ocvpn-subs-url"
 out="$( HOME="$HOME_D" subs_source_list )"
-check "subs_source_list: комментарии -> fallback" "$SUBS_FALLBACK_URL" "$out"
+check "subs_source_list: комментарии -> fallback" \
+    "$(printf '%s\n%s' "$SUBS_FALLBACK_URL" "$SUBS_EXTRA_URL")" "$out"
 
 # --- системный файл, когда пользовательского нет ---
 rm -f "$HOME_D/.ocvpn-subs-url"

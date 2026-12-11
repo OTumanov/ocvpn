@@ -38,7 +38,7 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.7.0"
+OCVPN_VERSION="1.7.1"
 # Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
@@ -100,6 +100,8 @@ shuffle() {
 # Приоритет подписки: $OCVPN_SUBS_URL (env) > ~/.ocvpn-subs-url (файл пользователя)
 #   > /etc/ocvpn/subs-url (системный — виден root/daemon/GUI через osascript) > fallback
 SUBS_FALLBACK_URL="https://xo.e0f.cx/sub/cE9h4oad4JvM0Pjk"
+# Второй публичный источник по умолчанию (страновые vless-конфиги).
+SUBS_EXTRA_URL="https://raw.githubusercontent.com/splatedk-web/vless-splate-configs-country/refs/heads/main/subscriptions/vless.txt"
 SYS_SUBS_FILE="${OCVPN_SYS_SUBS_FILE:-/etc/ocvpn/subs-url}"
 SUBS_URL="${OCVPN_SUBS_URL:-}"
 if [[ -z "$SUBS_URL" && -s "${OCVPN_USER_HOME:-$HOME}/.ocvpn-subs-url" && -r "${OCVPN_USER_HOME:-$HOME}/.ocvpn-subs-url" ]]; then
@@ -1666,20 +1668,20 @@ subs_source_list() {
     fi
     local f line see=0 printed_default=0
     if (( FIRST_RUN_AFTER_UPDATE )); then
-        printf '%s\n' "$SUBS_FALLBACK_URL"
+        printf '%s\n%s\n' "$SUBS_FALLBACK_URL" "$SUBS_EXTRA_URL"
         printed_default=1
     fi
     for f in "${OCVPN_USER_HOME:-$HOME}/.ocvpn-subs-url" "$SYS_SUBS_FILE"; do
         [[ -s "$f" && -r "$f" ]] || continue
         while IFS= read -r line || [[ -n "$line" ]]; do
             [[ -z "$line" || "$line" == \#* ]] && continue
-            if (( printed_default )) && [[ "$line" == "$SUBS_FALLBACK_URL" ]]; then continue; fi
+            if (( printed_default )) && [[ "$line" == "$SUBS_FALLBACK_URL" || "$line" == "$SUBS_EXTRA_URL" ]]; then continue; fi
             printf '%s\n' "$line"
             see=1
         done < "$f"
         break
     done
-    (( see || printed_default )) || printf '%s\n' "$SUBS_FALLBACK_URL"
+    (( see || printed_default )) || printf '%s\n%s\n' "$SUBS_FALLBACK_URL" "$SUBS_EXTRA_URL"
 }
 
 # === Сбор ключей из всех источников (env > ~/.ocvpn-subs-url > /etc/ocvpn/subs-url).

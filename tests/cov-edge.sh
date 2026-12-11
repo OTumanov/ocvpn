@@ -89,14 +89,14 @@ SRC_LOG="$WORK/src_log"
 _fetch_one_source() { printf 'SRC:%s\n' "$1" >> "$SRC_LOG"; printf 'vless://mock@h:443?type=tcp#M\n'; }
 printf '# just a comment\n\n' > "$HOME/.ocvpn-subs-url"
 : > "$SRC_LOG"; download_subscription "$WORK/d_comment" >/dev/null 2>&1
-check "home только комментарии -> fallback" "SRC:$SUBS_FALLBACK_URL" "$(cat "$SRC_LOG")"
+check "home только комментарии -> fallback" "$(printf 'SRC:%s\nSRC:%s' "$SUBS_FALLBACK_URL" "$SUBS_EXTRA_URL")" "$(cat "$SRC_LOG")"
 : > "$HOME/.ocvpn-subs-url"
 printf 'https://sys2/sub\n' > "$SYS_SUBS_FILE"
 : > "$SRC_LOG"; download_subscription "$WORK/d_emptyhome" >/dev/null 2>&1
 check "home пуст -> sys" "SRC:https://sys2/sub" "$(cat "$SRC_LOG")"
 printf '# c\n\n' > "$SYS_SUBS_FILE"
 : > "$SRC_LOG"; download_subscription "$WORK/d_commentsys" >/dev/null 2>&1
-check "sys только комментарии -> fallback" "SRC:$SUBS_FALLBACK_URL" "$(cat "$SRC_LOG")"
+check "sys только комментарии -> fallback" "$(printf 'SRC:%s\nSRC:%s' "$SUBS_FALLBACK_URL" "$SUBS_EXTRA_URL")" "$(cat "$SRC_LOG")"
 rm -f "$HOME/.ocvpn-subs-url" "$SYS_SUBS_FILE"
 eval "$SAVE_FETCH_ONE"
 

@@ -183,7 +183,7 @@ rm -f "$HOME/.ocvpn-subs-url"
 check "subs sys" "SRC:https://sys/sub" "$(cat "$SRC_LOG")"
 rm -f "$OCVPN_SYS_SUBS_FILE"
 : > "$SRC_LOG"; download_subscription "$WORK/d_fb" >/dev/null 2>&1
-check "subs fallback" "SRC:$SUBS_FALLBACK_URL" "$(cat "$SRC_LOG")"
+check "subs fallback" "$(printf 'SRC:%s\nSRC:%s' "$SUBS_FALLBACK_URL" "$SUBS_EXTRA_URL")" "$(cat "$SRC_LOG")"
 printf 'https://a\n#c\nhttps://b\n' > "$HOME/.ocvpn-subs-url"
 : > "$SRC_LOG"; download_subscription "$WORK/d_multi" >/dev/null 2>&1
 check "subs несколько строк" "$(printf 'SRC:https://a\nSRC:https://b')" "$(cat "$SRC_LOG")"
