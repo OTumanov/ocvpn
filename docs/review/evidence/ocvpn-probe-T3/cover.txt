@@ -1,0 +1,9 @@
+$ go test ./internal/ports -race -count=1 -coverprofile=coverage.out
+ok  	github.com/OTumanov/ocvpn/internal/ports	1.017s	coverage: 100.0% of statements
+rc=0
+$ go tool cover -func=coverage.out
+github.com/OTumanov/ocvpn/internal/ports/allocator.go:33:	New		100.0%
+github.com/OTumanov/ocvpn/internal/ports/allocator.go:39:	Next		100.0%
+github.com/OTumanov/ocvpn/internal/ports/allocator.go:50:	Listen		100.0%
+total:								(statements)	100.0%
+rc=0

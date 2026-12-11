@@ -1,0 +1,33 @@
+T3 точки мутации (два точечных мутанта, по одному за раз; полный свип запрещён).
+
+Мутант 1 — убрать atomic (неатомарный инкремент Next()):
+  исход:  p := atomic.AddInt32(&a.next, 1) - 1
+  мутант: p := a.next; a.next++
+Команда: go test ./internal/ports -race -count=1 -run TestNextConcurrentUnique
+Вывод с мутантом:
+  === RUN   TestNextConcurrentUnique
+  WARNING: DATA RACE
+    Read  by goroutine: ...Allocator.Next() allocator.go:39
+    Write by goroutine: ...Allocator.Next() allocator.go:40
+  ... (DATA RACE, тест падает)
+rc != 0 -> мутант убит: без atomicrace под -race обнаруживает небезопасный параллельный инкремент.
+Откат: возвращён atomic.AddInt32.
+
+Мутант 2 — вернуть modulo (Next возвращает p % 3 вместо последовательного):
+  исход:  return int(p), nil
+  мутант: return int(p % 3), nil   (без проверки maxPort)
+Команда: go test ./internal/ports -race -count=1 -run TestNextConcurrentUnique
+Вывод с мутантом:
+  === RUN   TestNextConcurrentUnique
+    allocator_test.go:46: duplicate port 2 handed out
+  --- FAIL: TestNextConcurrentUnique (0.00s)
+rc != 0 -> мутант убит: modulo выдаёт дубликаты портов, тест уникальности ловит это.
+Откат: возвращён возврат int(p) с проверкой p > maxPort.
+
+После отката обоих мутантов:
+$ go test ./internal/ports -race -count=1
+ok  	github.com/OTumanov/ocvpn/internal/ports	1.017s	coverage: 100.0% of statements
+rc=0 -> вызвазовление подтверждено.
+
+Примечание: тест TestNextConcurrentUnique (20 параллельных Next, уникальность) ловит оба мутаната —
+это критичное поведение плана §T3 (уникальный порт на каждую живую пробу, без modulo).

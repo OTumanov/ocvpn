@@ -1,0 +1,20 @@
+T3 RED — состояние «до правки» (ветка feat/ocvpn-probe, пакет internal/ports).
+
+go test ./internal/ports -race -count=1  -> DATA RACE в Allocator.Next():
+==================
+WARNING: DATA RACE
+Read at 0x... by goroutine 28:
+  github.com/OTumanov/ocvpn/internal/ports.(*Allocator).Next()
+      /home/it-2/ocvpn-probe/internal/ports/allocator.go:37
+Previous write at 0x... by goroutine 13:
+  github.com/OTumanov/ocvpn/internal/ports.(*Allocator).Next()
+      /home/it-2/ocvpn-probe/internal/ports/allocator.go:38
+...
+==原因: Next() делает p := a.next; a.next = a.next + 1 без sync/atomic (умерший агент убрал импорт "sync/atomic" для сборки модуля T1, оставив неатомарный инкремент).
+
+Пробелы gate'а T3:
+- Next() не атомарен (race под -race).
+- Нет покрытия 100% (package не собирается под race чисто; покрытие не замерялось).
+- Нет точечных мутантов (убрать atomic / вернуть modulo).
+
+Требования плана §T3: New(base), Next() атомарный инкремент без modulo, ошибка при исчерпании (~2000), Listen() bind 127.0.0.1:<port>, при EADDRINUSE следующий порт (ограниченный retry), без предварительной проверки занятости (TOCTOU).
