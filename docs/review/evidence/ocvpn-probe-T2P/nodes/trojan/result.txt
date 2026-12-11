@@ -1,0 +1,3 @@
+uri_to_xray rc=0
+stdout+stderr:
+

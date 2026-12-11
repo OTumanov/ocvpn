@@ -1,0 +1,2 @@
+url_host_port rc=0
+output: ss.example.com 8388

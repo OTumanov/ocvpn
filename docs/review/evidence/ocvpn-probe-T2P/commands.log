@@ -1,0 +1,107 @@
+# ocvpn-probe-T2P — commands and outputs (2026-12-11)
+# All commands run on host linux; NO network, NO xray binary, NO iptables, NO ocvpn invocation.
+# Worker dirs: HOME/TMPDIR pointed at fresh mktemp -d per probe; script sourced, never executed.
+
+### 0. Source selection: HEAD (not working tree)
+$ git -C /home/it-2/ocvpn log --oneline -1
+d805f1d release: ocvpn 1.7.3 — автосброс соединений, 451 в вотчдоге, bash dup/mutant gates
+$ git -C /home/it-2/ocvpn show HEAD:ocvpn.sh > /tmp/opencode/ocvpn-head.sh
+$ wc -l /tmp/opencode/ocvpn-head.sh
+3669 /tmp/opencode/ocvpn-head.sh
+$ sha256sum /tmp/opencode/ocvpn-head.sh
+2b2eeba0be79fda342bf50dc5277ba27f05b84ee4ddab5e8ff6a72aa1e16a643  /tmp/opencode/ocvpn-head.sh
+# NB: /home/it-2/ocvpn/ocvpn.sh is WIP (sha256 ec64dd80..., differs from HEAD) — NOT used.
+# git -C /home/it-2/ocvpn status --short
+#  M ocvpn.sh
+#  M tests/cov-keys.sh
+#  M tests/cov-pool.sh
+# (pre-existing WIP, untouched by this task)
+
+### 1. Locate converter functions in HEAD blob
+$ grep -n -E '^(uri_to_xray|url_host_port|emit_xray_config|vless_to_xray|vmess_to_xray|trojan_to_xray|ss_to_xray|http_to_xray|socks_to_xray|ws_stream_settings|xhttp_stream_settings|grpc_stream_settings|is_supported_key|SUPPORTED_RE|SOCKS_PORT|HTTP_PORT|REDIRECT_PORT|OCVPN_VERSION)' /tmp/opencode/ocvpn-head.sh
+41:OCVPN_VERSION="1.7.3"
+131:SUPPORTED_RE='^(vless|vmess|trojan|ss|http|https|socks|socks5|socks5h)://'
+132:SOCKS_PORT=10808
+133:HTTP_PORT=10809
+134:REDIRECT_PORT=12345
+688:ws_stream_settings() {
+700:grpc_stream_settings() {
+710:xhttp_stream_settings() {
+727:emit_xray_config() {
+1022:vless_to_xray() {
+1154:vmess_to_xray() {
+1238:trojan_to_xray() {
+1326:ss_to_xray() {
+1377:http_to_xray() {
+1431:socks_to_xray() {
+1472:uri_to_xray() {
+1506:url_host_port() {
+1727:is_supported_key() {
+(bodies read via sed -n '727,780p;1022,1154p' etc.)
+
+### 2. Synthetic inputs (all fake; UUIDs/passwords invented)
+$ cat inputs.txt
+# Synthetic test URIs for ocvpn-probe-T2P (all hosts/credentials are FAKE, invented for fixtures)
+# Format: <name><TAB><uri>
+vless-tls	vless://11111111-2222-4333-8444-555555555555@vless-tls.example.com:443?security=tls&sni=vless-tls.example.com&type=tcp#T2P-vless-tls
+vless-ws	vless://66666666-7777-4888-8999-000000000000@vless-ws.example.com:8443?security=tls&type=ws&path=%2Fwspath&host=cdn.example.com&sni=vless-ws.example.com#T2P-vless-ws
+vmess	vmess://eyJ2IjoiMiIsInBzIjoiVDJQLXZtZXNzIiwiYWRkIjoidm1lc3Mtbm9kZS5leGFtcGxlLmNvbSIsInBvcnQiOiI0NDMiLCJpZCI6ImFhYWFhYWFhLWJiYmItNGNjYy04ZGRkLWVlZWVlZWVlZWVlZSIsImFpZCI6IjAiLCJzY3kiOiJhdXRvIiwibmV0Ijoid3MiLCJ0eXBlIjoibm9uZSIsImhvc3QiOiJjZG4uZXhhbXBsZS5jb20iLCJwYXRoIjoiL3dzLXBhdGgiLCJ0bHMiOiJ0bHMiLCJzbmkiOiJ2bWVzcy1ub2RlLmV4YW1wbGUuY29tIn0=#T2P-vmess
+trojan	trojan://t2p-fake-trojan-pass@trojan.example.com:443?security=tls&sni=trojan.example.com&type=tcp#T2P-trojan
+ss	ss://YWVzLTI1Ni1nY206dDJwLWZha2Utc3MtcGFzcy0wMDAx@ss.example.com:8388#T2P-ss
+socks	socks5://t2puser:t2ppass@socks.example.com:1080#T2P-socks
+no-port	vless://99999999-8888-4777-8666-555555555555@noport.example.com?security=none&type=tcp#T2P-noport
+broken	vless://no-at-sign-no-port
+
+# vmess payload (decoded): {"v":"2","ps":"T2P-vmess","add":"vmess-node.example.com","port":"443",
+#   "id":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee","aid":"0","scy":"auto","net":"ws","type":"none",
+#   "host":"cdn.example.com","path":"/ws-path","tls":"tls","sni":"vmess-node.example.com"}
+# ss userinfo (decoded): aes-256-gcm:t2p-fake-ss-pass-0001
+
+### 3. Run converter fixtures (subshell per input, HOME/TMPDIR=mktemp -d, source HEAD, no network)
+$ ./run-fixtures.sh /tmp/opencode/ocvpn-head.sh
+done: vless-tls
+done: vless-ws
+done: vmess
+done: trojan
+done: ss
+done: socks
+done: no-port
+done: broken
+# Per-input result files (nodes/<name>/result.txt):
+#   vless-tls rc=0; vless-ws rc=0; vmess rc=0; trojan rc=0; ss rc=0; socks rc=0
+#   no-port  rc=1, stderr "vless: битый URL"
+#   broken   rc=1, stderr "vless: битый URL"
+# (full per-input stdout/stderr + url_host_port output in nodes/<name>/)
+
+### 4. Fixture JSON validity (all six rc=0 outputs parse)
+$ python3 -c "import json,glob
+for f in sorted(glob.glob('nodes/*/config.json')):
+    d=json.load(open(f)); print('OK', f, '->', d['outbounds'][0]['protocol'])"
+OK nodes/socks/config.json -> socks
+OK nodes/ss/config.json -> shadowsocks
+OK nodes/trojan/config.json -> trojan
+OK nodes/vless-tls/config.json -> vless
+OK nodes/vless-ws/config.json -> vless
+OK nodes/vmess/config.json -> vmess
+
+### 5. url_host_port probes (pure function, sourced, mktemp HOME/TMPDIR)
+$ url_host_port 'vless://11111111-2222-4333-8444-555555555555@[2001:db8::1]:443?security=none&type=tcp#x'; echo rc=$?
+[2001:db8::1] 443 rc=0
+$ url_host_port "vmess://<base64 of {\"add\":\"::1\",\"port\":\"443\",\"id\":\"…\"}>"; echo rc=$?
+::1 443 rc=0
+$ url_host_port 'vless://11111111-2222-4333-8444-555555555555@::1?security=none'; echo rc=$?
+: 1 rc=0                      # silently wrong split, exit 0
+$ url_host_port 'vmess://eyJhZGQiOiAiZXhhbXBsZS5jb20iLCAicG9ydCI6ICI0NDMiLCAiaWQiOiAieCJ9'   # padding stripped
+example.com 443 rc=0
+# Undecodable vmess payload -> empty output, rc=1 (observed with a deliberately
+# truncated base64 string during probing).
+
+### 6. Final state
+$ git -C /home/it-2/ocvpn-probe status --short
+?? docs/review/evidence/
+$ git -C /home/it-2/ocvpn-probe log --oneline -3
+e81cf3d docs(T0.1): WIP audit patch + decision (WIP stays on main, Go starts from HEAD)
+1951564 plan: split ocvpn-probe into small subagent tasks (T0-T12, waves W1-W7)
+1d432b0 plan: ocvpn-probe rev2 + techdebt scope
+(feat/ocvpn-probe advanced 1951564 -> e81cf3d DURING this task by a concurrent T0.1 session;
+ this agent created no commits.)

@@ -1,0 +1,3 @@
+uri_to_xray rc=1
+stdout+stderr:
+[1;33m[!][0m vless: битый URL

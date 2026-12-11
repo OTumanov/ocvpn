@@ -1,0 +1,10 @@
+# Synthetic test URIs for ocvpn-probe-T2P (all hosts/credentials are FAKE, invented for fixtures)
+# Format: <name><TAB><uri>
+vless-tls	vless://11111111-2222-4333-8444-555555555555@vless-tls.example.com:443?security=tls&sni=vless-tls.example.com&type=tcp#T2P-vless-tls
+vless-ws	vless://66666666-7777-4888-8999-000000000000@vless-ws.example.com:8443?security=tls&type=ws&path=%2Fwspath&host=cdn.example.com&sni=vless-ws.example.com#T2P-vless-ws
+vmess	vmess://eyJ2IjoiMiIsInBzIjoiVDJQLXZtZXNzIiwiYWRkIjoidm1lc3Mtbm9kZS5leGFtcGxlLmNvbSIsInBvcnQiOiI0NDMiLCJpZCI6ImFhYWFhYWFhLWJiYmItNGNjYy04ZGRkLWVlZWVlZWVlZWVlZSIsImFpZCI6IjAiLCJzY3kiOiJhdXRvIiwibmV0Ijoid3MiLCJ0eXBlIjoibm9uZSIsImhvc3QiOiJjZG4uZXhhbXBsZS5jb20iLCJwYXRoIjoiL3dzLXBhdGgiLCJ0bHMiOiJ0bHMiLCJzbmkiOiJ2bWVzcy1ub2RlLmV4YW1wbGUuY29tIn0=#T2P-vmess
+trojan	trojan://t2p-fake-trojan-pass@trojan.example.com:443?security=tls&sni=trojan.example.com&type=tcp#T2P-trojan
+ss	ss://YWVzLTI1Ni1nY206dDJwLWZha2Utc3MtcGFzcy0wMDAx@ss.example.com:8388#T2P-ss
+socks	socks5://t2puser:t2ppass@socks.example.com:1080#T2P-socks
+no-port	vless://99999999-8888-4777-8666-555555555555@noport.example.com?security=none&type=tcp#T2P-noport
+broken	vless://no-at-sign-no-port
