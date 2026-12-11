@@ -50,6 +50,7 @@ func TestParseValid(t *testing.T) {
 				Blocked:   []string{"RU", "BY"},
 				CachePath: "/home/tester/.local/share/ocvpn/balance_cache.ndjson",
 				CacheTTL:  1800,
+				Script:    DefaultScript,
 			},
 		},
 		{
@@ -71,6 +72,7 @@ func TestParseValid(t *testing.T) {
 				Blocked:  []string{"CN", "IR"},
 				XrayPath: "/opt/xray", TmpDir: "/vt", CachePath: "/c.ndjson",
 				CacheTTL: 60, QuarantinePath: "q.tsv", Validate: true,
+				Script: DefaultScript,
 			},
 		},
 		{
@@ -93,6 +95,7 @@ func TestParseValid(t *testing.T) {
 				XrayPath: "/env/xray", TmpDir: "/env/tmp",
 				CachePath: "/state/balance_cache.ndjson", CacheTTL: 60,
 				Validate: true,
+				Script:   DefaultScript,
 			},
 		},
 		{
@@ -122,6 +125,7 @@ func TestParseValid(t *testing.T) {
 				XrayPath: "/flag/xray", TmpDir: "/flag/tmp",
 				CachePath: "/flag/cache.ndjson", CacheTTL: 5,
 				Validate: false,
+				Script:   DefaultScript,
 			},
 		},
 		{
@@ -131,7 +135,8 @@ func TestParseValid(t *testing.T) {
 			want: Config{SubsPath: subs, OutPath: "nodes.json", N: 3, Prefix: "node-",
 				Jobs: 8, Timeout: 4 * time.Second, Startup: 400 * time.Millisecond,
 				ProbeURL: "https://api.opencode.ai", Blocked: []string{"RU", "BY"},
-				CachePath: "/home/tester/.local/share/ocvpn/balance_cache.ndjson", CacheTTL: 1800},
+				CachePath: "/home/tester/.local/share/ocvpn/balance_cache.ndjson", CacheTTL: 1800,
+				Script: DefaultScript},
 		},
 		{
 			name: "n upper bound",
@@ -140,7 +145,8 @@ func TestParseValid(t *testing.T) {
 			want: Config{SubsPath: subs, OutPath: "nodes.json", N: 7, Prefix: "node-",
 				Jobs: 8, Timeout: 4 * time.Second, Startup: 400 * time.Millisecond,
 				ProbeURL: "https://api.opencode.ai", Blocked: []string{"RU", "BY"},
-				CachePath: "/home/tester/.local/share/ocvpn/balance_cache.ndjson", CacheTTL: 1800},
+				CachePath: "/home/tester/.local/share/ocvpn/balance_cache.ndjson", CacheTTL: 1800,
+				Script: DefaultScript},
 		},
 		{
 			name: "empty blocked flag means none",
@@ -149,7 +155,8 @@ func TestParseValid(t *testing.T) {
 			want: Config{SubsPath: subs, OutPath: "nodes.json", N: 5, Prefix: "node-",
 				Jobs: 8, Timeout: 4 * time.Second, Startup: 400 * time.Millisecond,
 				ProbeURL: "https://api.opencode.ai", Blocked: []string{},
-				CachePath: "/home/tester/.local/share/ocvpn/balance_cache.ndjson", CacheTTL: 1800},
+				CachePath: "/home/tester/.local/share/ocvpn/balance_cache.ndjson", CacheTTL: 1800,
+				Script: DefaultScript},
 		},
 		{
 			name: "cache-ttl zero is allowed",
@@ -158,7 +165,8 @@ func TestParseValid(t *testing.T) {
 			want: Config{SubsPath: subs, OutPath: "nodes.json", N: 5, Prefix: "node-",
 				Jobs: 8, Timeout: 4 * time.Second, Startup: 400 * time.Millisecond,
 				ProbeURL: "https://api.opencode.ai", Blocked: []string{"RU", "BY"},
-				CachePath: "/home/tester/.local/share/ocvpn/balance_cache.ndjson", CacheTTL: 0},
+				CachePath: "/home/tester/.local/share/ocvpn/balance_cache.ndjson", CacheTTL: 0,
+				Script: DefaultScript},
 		},
 		{
 			name: "no HOME and no OCVPN_STATE_DIR leaves cache empty",
@@ -167,7 +175,8 @@ func TestParseValid(t *testing.T) {
 			want: Config{SubsPath: subs, OutPath: "nodes.json", N: 5, Prefix: "node-",
 				Jobs: 8, Timeout: 4 * time.Second, Startup: 400 * time.Millisecond,
 				ProbeURL: "https://api.opencode.ai", Blocked: []string{"RU", "BY"},
-				CachePath: "", CacheTTL: 1800},
+				CachePath: "", CacheTTL: 1800,
+				Script: DefaultScript},
 		},
 		{
 			name: "validate truthy variants",
@@ -177,7 +186,8 @@ func TestParseValid(t *testing.T) {
 				Jobs: 8, Timeout: 4 * time.Second, Startup: 400 * time.Millisecond,
 				ProbeURL: "https://api.opencode.ai", Blocked: []string{"RU", "BY"},
 				CachePath: "/h/.local/share/ocvpn/balance_cache.ndjson", CacheTTL: 1800,
-				Validate: true},
+				Validate: true,
+				Script:   DefaultScript},
 		},
 	}
 

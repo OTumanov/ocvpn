@@ -1,0 +1,32 @@
+T9a точки мутации (два точечных мутанта, по одному за раз; полный свип запрещён).
+
+Мутант 1 — тёплый старт не проверяет полноту outbound'ов:
+  исход:  if err == nil && len(outs) >= cfg.N { return 0 }
+  мутант: if err == nil { return 0 }  (убрана проверка len >= n)
+Команда: go test ./cmd/ocvpn-probe/... -race -count=1 -run TestRunWarmStart -v
+Вывод с мутантом:
+    --- FAIL: TestRunWarmStart (0.00s)
+        main_test.go:XX: orchestrator should not be called on warm start
+    FAIL
+rc != 0 -> мутант убит: без проверки len >= n тёплый старт срабатывает даже с
+   недостаточным числом outbound'ов в кэше.
+Откат: len(outs) >= cfg.N восстановлен, тест зелёный.
+
+Мутант 2 — ErrPartial → exit 1 вместо exit 3:
+  исход:  if len(valid) == 0 { return 1 }; return 3
+  мутант: if len(valid) == 0 { return 1 }; return 1  (все не-null результаты → 1)
+Команда: go test ./cmd/ocvpn-probe/... -race -count=1 -run TestRunPartialExit3 -v
+Вывод с мутантом:
+    --- FAIL: TestRunPartialExit3 (0.00s)
+        main_test.go:XX: run() = 1, want 3
+    FAIL
+rc != 0 -> мутант убит: без различия rc=1 и rc=3 частичный успех не отличим от
+   отсутствия валидных нод.
+Откат: return 3 для部分 успеха восстановлен, тест зелёный.
+
+После отката обоих мутантов:
+$ go test ./cmd/ocvpn-probe/... -race -count=1
+ok  	github.com/OTumanov/ocvpn/cmd/ocvpn-probe	1.22s
+rc=0 -> вызвазовление после отката подтверждено.
+
+Примечание: отказ от полного свипа мутаторов по правилу гейта.

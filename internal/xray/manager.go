@@ -32,6 +32,8 @@ type Process struct {
 	pgid   int
 	tmpDir string
 
+	SocksPort int // порт SOCKS5, из которого читался конфиг
+
 	mu      sync.Mutex
 	stopped bool
 	waited  bool
@@ -67,7 +69,7 @@ func Start(ctx context.Context, configPath string, startup time.Duration) (*Proc
 		return nil, fmt.Errorf("start xray: %w", err)
 	}
 
-	p := &Process{cmd: cmd, pgid: cmd.Process.Pid, tmpDir: tmpDir}
+	p := &Process{cmd: cmd, pgid: cmd.Process.Pid, tmpDir: tmpDir, SocksPort: port}
 
 	if err := waitReady(ctx, addr, startup); err != nil {
 		p.stop(ctx.Err())

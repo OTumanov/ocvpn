@@ -25,6 +25,7 @@ const (
 	DefaultProbeURL = "https://api.opencode.ai"
 	DefaultBlocked  = "RU,BY"
 	DefaultCacheTTL = 1800 // секунды
+	DefaultScript   = "/usr/local/bin/ocvpn"
 
 	cacheFileName = "balance_cache.ndjson"
 	stateDirRel   = ".local/share/ocvpn"
@@ -50,6 +51,7 @@ type Config struct {
 	CacheTTL       int // секунды
 	QuarantinePath string
 	Validate       bool
+	Script         string // путь к ocvpn.sh для конвертера
 }
 
 // Parse разбирает args (без имени программы) и переменные окружения getenv.
@@ -75,6 +77,7 @@ func Parse(args []string, getenv func(string) string) (Config, error) {
 	cacheTTL := fs.Int("cache-ttl", -1, "TTL кэша в секундах (env OCVPN_CACHE_TTL, дефолт 1800)")
 	quarantine := fs.String("quarantine", "", "TSV-карантин, только чтение")
 	validate := fs.Bool("validate", false, "тёплый старт из кэша (env OCVPN_BALANCE_VALIDATE=1)")
+	script := fs.String("script", "", "путь к ocvpn.sh для конвертера (env OCVPN_SCRIPT, дефолт /usr/local/bin/ocvpn)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, fmt.Errorf("флаги: %w", err)
@@ -110,6 +113,8 @@ func Parse(args []string, getenv func(string) string) (Config, error) {
 	} else {
 		cfg.Validate = truthy(env("OCVPN_BALANCE_VALIDATE"))
 	}
+
+	cfg.Script = pickString(visited["script"], *script, env("OCVPN_SCRIPT"), DefaultScript)
 
 	if err := validateRequired(cfg); err != nil {
 		return Config{}, err

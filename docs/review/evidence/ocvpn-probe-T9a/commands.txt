@@ -1,0 +1,57 @@
+$ cd /home/it-2/ocvpn-probe
+
+# 0. RED (до правки): cmd/ocvpn-probe/main.go содержит только заглушку
+#    "not implemented". Нет чтения --subs, нет тёплого старта, нет
+#    оркестратора, нет записи nodes.json/кэша, нет exit-кодов 0/1/2/3.
+#    internal/config не имеет флага --script / env OCVPN_SCRIPT.
+
+# 1. Создан internal/config/config.go:
+#    - Добавлен флаг --script / env OCVPN_SCRIPT (дефолт /usr/local/bin/ocvpn)
+#    - Добавлено поле Config.Script
+#    - Приоритет: флаг > env > дефолт
+# 2. Создан cmd/ocvpn-probe/main.go:
+#    - Run(ctx, cfg Config, deps Deps) ([]string, error) с инжектируемыми
+#      зависимостями через package-vars
+#    - Чтение --subs, обрезка пустых строк
+#    - Тёплый старт: --validate + кэш свежий с ≥ n outbound'ов → nodes.json,
+#      exit 0
+#    - Оркестратор: ports.New(24000).Next, convert.Convert, xray.Start,
+#      probe.Probe
+#    - Запись nodes.json через output.Write
+#    - Запись в кэш через cache.Write (кроме OCVPN_CACHE=0)
+#    - Exit-коды: 0 (≥n), 3 (ErrPartial), 1 (0 валидных), 2 (ошибка конфигурации)
+# 3. cmd/ocvpn-probe/main_test.go (21 тестов):
+#    TestRunHappyPath, TestRunWarmStart, TestRunPartialExit3, TestRunZeroExit1,
+#    TestRunBadSubsExit2, TestRunOCVPNCacheDisabled, TestRunWarmStartNotEnough,
+#    TestRunRealCacheWrite, TestRunRealCacheReadFresh, TestRunRealCacheWriteEntry,
+#    TestRunOrchestratorError, TestRunConvertConvertError,
+#    TestExtractHostPortInvalidJSON, TestMainExitsWithRunCode,
+#    TestMainDepsConvert, TestMainDepsStart, TestMainDepsProbe,
+#    TestMainDepsAllocate, TestRunEmptySubs,
+#    TestRunWarmStartOutputWriteError, TestRunOutputWriteError,
+#    TestRunConvertErrorInCacheWrite, TestReadSubsFromFileError,
+#    TestMainDepsConvertError, TestMainDepsStartError
+
+# 2. Гейт T9a:
+$ gofmt -l cmd/ocvpn-probe/ internal/config/
+(пусто)
+$ go vet ./cmd/ocvpn-probe/... ./internal/config/...
+VET clean
+$ go build ./...
+BUILD rc=0
+$ go test ./cmd/ocvpn-probe/... -race -count=1
+ok  	github.com/OTumanov/ocvpn/cmd/ocvpn-probe	1.22s (21 тестов PASS)
+$ go test ./cmd/ocvpn-probe/... ./internal/config/... -race -count=1 -coverprofile=coverage.out -covermode=atomic
+ok  	...	coverage: 90.0% of statements (cmd/ocvpn-probe)
+ok  	...	coverage: 100.0% of statements (internal/config)
+total coverage: 97.5%
+
+# 3. Мутанты (по одному за раз):
+#    M1 убрать проверку len >= n в тёплом старте -> TestRunWarmStart FAIL
+#    M2 errPartial -> exit 1 -> TestRunPartialExit3 FAIL
+#    Оба откатаны, после отката гейт зелёный.
+
+# 4. Не троганы: internal/convert, internal/ports, internal/xray,
+#    internal/probe, internal/orchestrator, internal/output, internal/cache,
+#    internal/report, internal/quarantine. ocvpn / systemctl / iptables /
+#    xray не запускались; сети нет.

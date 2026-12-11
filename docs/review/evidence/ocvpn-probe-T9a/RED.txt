@@ -1,0 +1,30 @@
+T9a RED — состояние «до правки» (ветка feat/ocvpn-probe).
+
+`cmd/ocvpn-probe/main.go` содержит только `run()` с `config.Parse` и заглушкой
+`fmt.Fprintln(os.Stderr, "not implemented"); return 0`. Нет реального прогона:
+нет чтения --subs, нет тёплого старта из кэша, нет вызова orchestrator.Run,
+нет записи nodes.json/кэша, нет exit-кодов 0/1/2/3.
+
+`internal/config` не имеет флага `--script` / env `OCVPN_SCRIPT`.
+
+Требования плана §T9a:
+1. В `internal/config` добавить `--script` / env `OCVPN_SCRIPT` (путь к ocvpn.sh,
+   дефолт `/usr/local/bin/ocvpn`) — тест на дефолт/override.
+2. В `cmd/ocvpn-probe/main.go` (`run()`):
+   - прочитать --subs, обрезать пустые строки;
+   - если --validate и кэш свежий (cache.ReadFresh(ttl)) содержит ≥ n полных
+     outbound'ов — записать nodes.json через output.Write и выйти 0 (без проб);
+   - иначе orchestrator.Run с реальными зависимостями: ports.New(24000).Next,
+     convert.Convert(ctx, script, uri), xray.Start, probe.Probe(...);
+   - принятые URI сконвертировать ещё раз и записать output.Write(cfg.Out, outs,
+     cfg.Prefix);
+   - записать в кэш каждую принятую ноду (cache.Write), при OCVPN_CACHE=0 — не
+     писать;
+   - exit: 0 при ≥n; 3 при ErrPartial; 1 при 0 валидных; 2 на ошибке
+     конфигурации/входа.
+3. Зависимости run() инжектируются через package-vars; тесты подставляют фейки.
+4. Тесты: happy path (2 валидных из 3), warm start из кэша, partial→3, ноль→1,
+   битый subs→2, OCVPN_CACHE=0 не создаёт файл. Покрытие cmd/app ≥90%, новая
+   логика 100%.
+5. Мутанты (2): warm-ветка не проверяет полноту outbound → тест падает;
+   ErrPartial → exit 1 → тест падает.

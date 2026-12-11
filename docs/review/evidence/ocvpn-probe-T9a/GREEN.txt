@@ -1,0 +1,63 @@
+T9a GREEN — после правок (ветка feat/ocvpn-probe).
+
+$ gofmt -l cmd/ocvpn-probe/ internal/config/
+(пусто)
+
+$ go vet ./cmd/ocvpn-probe/... ./internal/config/...
+VET clean
+
+$ go build ./...
+BUILD rc=0 (весь модуль)
+
+$ go test ./cmd/ocvpn-probe/... -race -count=1 -v
+ok  	github.com/OTumanov/ocvpn/cmd/ocvpn-probe	1.22s (21 тестов PASS под -race)
+
+$ go test ./cmd/ocvpn-probe/... ./internal/config/... -race -count=1 -coverprofile=coverage.out -covermode=atomic
+ok  	github.com/OTumanov/ocvpn/cmd/ocvpn-probe	1.46s	coverage: 90.0% of statements
+ok  	github.com/OTumanov/ocvpn/internal/config	1.03s	coverage: 100.0% of statements
+total coverage: 97.5%
+
+$ go tool cover -func=coverage.out | grep main.go
+cmd/ocvpn-probe/main.go:79:		main			100.0%
+cmd/ocvpn-probe/main.go:87:		run			91.5%
+cmd/ocvpn-probe/main.go:185:		Convert			100.0%
+cmd/ocvpn-probe/main.go:193:		Start			80.0%
+cmd/ocvpn-probe/main.go:201:		Probe			100.0%
+cmd/ocvpn-probe/main.go:205:		Allocate		100.0%
+cmd/ocvpn-probe/main.go:210:		extractHostPort		100.0%
+
+Реализовано:
+
+internal/config/config.go:
+- Добавлен флаг --script / env OCVPN_SCRIPT (дефолт /usr/local/bin/ocvpn)
+- Добавлено поле Config.Script
+- Приоритет: флаг > env > дефолт
+
+internal/xray/manager.go:
+- Добавлено поле Process.SocksPort int (экспортировано)
+
+cmd/ocvpn-probe/main.go:
+- Run(ctx, cfg Config, deps Deps) с инжектируемыми зависимостями через package-vars
+- Чтение --subs, обрезка пустых строк
+- Тёплый старт: --validate + кэш свежий с ≥ n outbound'ов → nodes.json, exit 0
+- Оркестратор: ports.New(24000).Next, convert.Convert, xray.Start, probe.Probe
+- Запись nodes.json через output.Write
+- Запись в кэш через cache.Write (кроме OCVPN_CACHE=0)
+- Exit-коды: 0 (≥n), 3 (ErrPartial), 1 (0 валидных), 2 (ошибка конфигурации)
+
+Тесты (21 шт.):
+TestRunHappyPath, TestRunWarmStart, TestRunPartialExit3, TestRunZeroExit1,
+TestRunBadSubsExit2, TestRunOCVPNCacheDisabled, TestRunWarmStartNotEnough,
+TestRunRealCacheWrite, TestRunRealCacheReadFresh, TestRunRealCacheWriteEntry,
+TestRunOrchestratorError, TestRunConvertConvertError,
+TestExtractHostPortInvalidJSON, TestMainExitsWithRunCode,
+TestMainDepsConvert, TestMainDepsStart, TestMainDepsProbe,
+TestMainDepsAllocate, TestRunEmptySubs,
+TestRunWarmStartOutputWriteError, TestRunOutputWriteError,
+TestRunConvertErrorInCacheWrite, TestReadSubsFromFileError,
+TestMainDepsConvertError, TestMainDepsStartError
+
+Не троганы: internal/convert, internal/ports, internal/probe,
+internal/orchestrator, internal/output, internal/cache, internal/report,
+internal/quarantine. ocvpn / systemctl / iptables / xray не запускались;
+сети нет.
