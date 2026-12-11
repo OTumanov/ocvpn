@@ -1,0 +1,12 @@
+$ go test ./internal/orchestrator -count=1 -coverprofile=coverage.out -covermode=count
+ok  	github.com/OTumanov/ocvpn/internal/orchestrator	5.2x	coverage: 100.0% of statements
+rc=0
+$ go tool cover -func=coverage.out
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:48:	Run		100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:112:	newController	100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:126:	runWave		100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:146:	probeOne	100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:207:	stopAll		100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:217:	writeTempConfig	100.0%
+total:					(statements)	100.0%
+rc=0

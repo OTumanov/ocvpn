@@ -1,0 +1,21 @@
+T7 RED — состояние «до правки» (ветка feat/ocvpn-probe, пакет internal/orchestrator отсутствует).
+
+Нет internal/orchestrator/, ни Run(ctx, cfg, deps). Соответственно:
+- go test ./internal/orchestrator -> пакет не существует.
+- Нет логики пула jobs, ранней остановки после n, повторной волны при 0,
+  нет инжектируемых зависимостей (Convert/Start/Probe/Allocate).
+
+Требования плана §T7:
+- internal/orchestrator/orchestrator.go: Run(ctx, cfg, deps) ([]string, error),
+  депы: Convert(ctx, uri), Start(ctx, configPath) (socksPort, stop, err),
+  Probe(ctx, socksAddr, url) (probe.Result, error), Allocate() (int, error).
+- Лимит кандидатов max(n*2, 10); воркеров не больше jobs; на успехе (ClassOK)
+  добавляем URI в результат; как только len(result) == n — отменяем контекст
+  остальных и вызываем stop() у запущенных; при 0 валидных после первой волны —
+  одна повторная волна по остатку; при частичном успехе (1..n−1) — возврат с
+  ErrPartial; битый URI/convert_error — пропуск с причиной, не падение.
+- Тесты: 10 кандидатов, n=2, jobs=8, фейковый probe с задержкой; ассерты:
+  ранняя остановка — число вызовов Probe ≤ jobs+2; уже запущенные остановлены
+  (stop вызван); волна 2 находит живую ноду за окном; convert_error не валит Run;
+  0 валидных → пустой результат + ошибка; отмена контекста.
+- Без реального xray/сети.

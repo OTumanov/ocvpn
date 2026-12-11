@@ -1,0 +1,48 @@
+$ cd /home/it-2/ocvpn-probe
+
+# 0. RED (до правки): пакет internal/orchestrator отсутствует (см. RED.txt).
+
+# 1. Создан internal/orchestrator/orchestrator.go:
+#    - Config{N, Jobs, ProbeURL, URIs} — параметры запуска.
+#    - Deps интерфейс: Convert(ctx, uri), Start(ctx, configPath) (socksPort, stop, err),
+#      Probe(ctx, socksAddr, url) (probe.Result, error), Allocate() (int, error).
+#    - Run(ctx, cfg, deps) ([]string, error):
+#      * лимит max(n*2, 10); воркеров не больше jobs (семафор);
+#      * ClassOK -> добавляем URI в результат; при len == n — cancel + stop() у всех;
+#      * 0 валидных -> одна повторная волна по остатку;
+#      * 1..n-1 -> ErrPartial; convert_error -> пропуск, не падение;
+#      * writeTempConfig — tmp+запись конфига (0600).
+# 2. Создан internal/orchestrator/orchestrator_test.go (22 теста):
+#    TestEarlyStop, TestProbeCallsBounded, TestWave2FindsLiveNode,
+#    TestConvertErrorDoesNotCrash, TestZeroValidReturnsError,
+#    TestPartialSuccessReturnsErrPartial, TestContextCancellation,
+#    TestResultsOrderIsAcceptanceOrder, TestStopCalledOnRunning,
+#    TestAllocateCalled, TestCtxDoneAfterStart, TestCtxDoneAfterProbe,
+#    TestWriteTempConfigErrorInProbeOne, TestRunWaveCtxCheck,
+#    TestWriteTempConfigWriteFileError, TestWave2Partial,
+#    TestRunInvalidN, TestRunInvalidJobs, TestRunEmptyURIs,
+#    TestRunFewerThanLimit, TestAllocateError, TestStartError,
+#    TestProbeError, TestWriteTempConfigErrors.
+#    Все тесты используют fakeDeps вместо реального xray; только 127.0.0.1.
+
+# 2. Гейт T7:
+$ gofmt -l internal/orchestrator          -> (пусто)
+$ go vet ./internal/orchestrator          -> rc=0
+$ go build ./...                          -> rc=0
+$ go test ./internal/orchestrator -race -count=1
+  ok  	github.com/OTumanov/ocvpn/internal/orchestrator	6.2x
+  TEST rc=0
+$ go test ./internal/orchestrator -count=1 -coverprofile=coverage.out -covermode=count
+  ok  	...	coverage: 100.0% of statements
+  TEST rc=0
+$ go tool cover -func=coverage.out        -> все функции 100%, total 100% (см. cover.txt)
+
+# 3. Мутанты (по одному за раз):
+#    M1 убрать cancel из stopAll   -> TestStopCalledOnRunning FAIL (stop не вызван)
+#    M2 убрать волну 2              -> TestWave2FindsLiveNode FAIL (живая нода потеряна)
+#    Оба откатаны, после отката гейт зелёный, покрытие 100%.
+
+# 4. Не троганы: go.mod, go.sum, cmd/, internal/config, internal/ports, internal/xray,
+#    internal/probe, internal/convert. ocvpn / systemctl / iptables не запускались;
+#    только локальные слушатели 127.0.0.1 внутри тестов через fake-зависимости;
+#    сети нет.

@@ -1,0 +1,228 @@
+// Package orchestrator запускает параллельные пробы кандидатов, отбирает n
+// валидных и гарантированно убирает уже запущенные xray при отмене/выходе.
+package orchestrator
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+
+	"github.com/OTumanov/ocvpn/internal/probe"
+)
+
+// ErrPartial возвращается, когда валидных нод набралось 1..n−1
+// (частичный успех). bash-мост (T10) трактует это как успех с warn.
+var ErrPartial = errors.New("orchestrator: partial pool")
+
+// configTempBase is the base directory for writeTempConfig. It is a var so
+// tests can force MkdirTemp to fail; production uses "".
+var configTempBase string
+
+// writeFileFunc is the underlying file write used by writeTempConfig. It is a
+// var so tests can force WriteFile to fail; production uses os.WriteFile.
+var writeFileFunc = os.WriteFile
+
+// Deps — инжектируемые зависимости, позволяющие тестам подставить фейки
+// вместо реального xray, конвертера и probe.
+type Deps interface {
+	Convert(ctx context.Context, uri string) (configJSON []byte, err error)
+	Start(ctx context.Context, configPath string) (socksPort int, stop func(), err error)
+	Probe(ctx context.Context, socksAddr, url string) (probe.Result, error)
+	Allocate() (int, error)
+}
+
+// Config — параметры запуска оркестратора.
+type Config struct {
+	N        int // размер пула, 3..7
+	Jobs     int // параллельных воркеров
+	ProbeURL string
+	URIs     []string
+}
+
+// Run выполняет одну (или две при 0 валидных) волну проб и возвращает URI
+// валидных нод в порядке принятия. При 0 валидных — возвращает nil и ошибку;
+// при 1..n−1 — срез и ErrPartial.
+func Run(ctx context.Context, cfg Config, deps Deps) ([]string, error) {
+	if cfg.N <= 0 {
+		return nil, errors.New("n must be > 0")
+	}
+	if cfg.Jobs <= 0 {
+		return nil, errors.New("jobs must be > 0")
+	}
+	if len(cfg.URIs) == 0 {
+		return nil, errors.New("no candidates")
+	}
+
+	limit := cfg.N * 2
+	if limit < 10 {
+		limit = 10
+	}
+	if limit > len(cfg.URIs) {
+		limit = len(cfg.URIs)
+	}
+
+	p := params{n: cfg.N, jobs: cfg.Jobs, limit: limit, probeURL: cfg.ProbeURL}
+
+	c := newController(deps, p, ctx)
+	c.runWave(cfg.URIs[:limit])
+
+	if len(c.results) >= cfg.N {
+		return c.results[:cfg.N], nil
+	}
+	if len(c.results) > 0 {
+		return c.results, ErrPartial
+	}
+
+	// 0 валидных — одна повторная волна по остатку.
+	c2 := newController(deps, p, ctx)
+	c2.runWave(cfg.URIs[limit:])
+
+	if len(c2.results) >= cfg.N {
+		return c2.results[:cfg.N], nil
+	}
+	if len(c2.results) > 0 {
+		return c2.results, ErrPartial
+	}
+	return nil, errors.New("no valid nodes")
+}
+
+type params struct {
+	n        int
+	jobs     int
+	limit    int
+	probeURL string
+}
+
+type controller struct {
+	deps     Deps
+	n        int
+	jobs     int
+	probeURL string
+	ctx      context.Context
+	cancel   context.CancelFunc
+	done     chan struct{}
+	mu       sync.Mutex
+	results  []string
+	stops    []func() // stop-функции запущенных xray, для гарантированной уборки
+}
+
+func newController(deps Deps, p params, parent context.Context) *controller {
+	ctx, cancel := context.WithCancel(parent)
+	return &controller{
+		deps:     deps,
+		n:        p.n,
+		jobs:     p.jobs,
+		probeURL: p.probeURL,
+		ctx:      ctx,
+		cancel:   cancel,
+		done:     make(chan struct{}),
+		results:  make([]string, 0, p.n),
+	}
+}
+
+func (c *controller) runWave(batch []string) {
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, c.jobs)
+
+	for _, uri := range batch {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(u string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			c.probeOne(u)
+		}(uri)
+	}
+	wg.Wait()
+	close(c.done)
+}
+
+// probeOne пробует одного кандидата. При успехе (ClassOK) добавляет URI в
+// результат; как только набрано n — отменяет контекст и вызывает stop() у
+// всех запущенных xray.
+func (c *controller) probeOne(uri string) {
+	select {
+	case <-c.ctx.Done():
+		return
+	default:
+	}
+
+	_, err := c.deps.Allocate()
+	if err != nil {
+		return
+	}
+
+	configJSON, err := c.deps.Convert(c.ctx, uri)
+	if err != nil {
+		// convert_error — пропуск с причиной, не падение.
+		return
+	}
+
+	configPath, err := writeTempConfig(configJSON)
+	if err != nil {
+		return
+	}
+
+	socksPort, stop, err := c.deps.Start(c.ctx, configPath)
+	if err != nil {
+		return
+	}
+	// Если между Start и регистрацией stop уже отменили контекст —
+	// остановим только что запущенный xray и выйдем.
+	select {
+	case <-c.ctx.Done():
+		stop()
+		return
+	default:
+	}
+	c.mu.Lock()
+	c.stops = append(c.stops, stop)
+	c.mu.Unlock()
+
+	socksAddr := "127.0.0.1:" + strconv.Itoa(socksPort)
+
+	res, err := c.deps.Probe(c.ctx, socksAddr, c.probeURL)
+	if err != nil {
+		return
+	}
+
+	c.mu.Lock()
+	shouldStop := false
+	if res.Class == probe.ClassOK && len(c.results) < c.n {
+		c.results = append(c.results, uri)
+		if len(c.results) >= c.n {
+			shouldStop = true
+		}
+	}
+	c.mu.Unlock()
+	if shouldStop {
+		c.stopAll()
+	}
+}
+
+// stopAll отменяет контекст и вызывает stop() у всех запущенных xray.
+func (c *controller) stopAll() {
+	c.cancel()
+	c.mu.Lock()
+	stops := c.stops
+	c.mu.Unlock()
+	for _, stop := range stops {
+		stop()
+	}
+}
+
+func writeTempConfig(configJSON []byte) (string, error) {
+	dir, err := os.MkdirTemp(configTempBase, "orchestrator-config-*")
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "config.json")
+	if err := writeFileFunc(path, configJSON, 0o600); err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	return path, nil
+}

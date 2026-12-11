@@ -1,0 +1,32 @@
+T7 точки мутации (два точечных мутанта, по одному за раз; полный свип запрещён).
+
+Мутант 1 — убрать cancel после n (стоп-флаг не отменяет контекст):
+  исход:  func (c *controller) stopAll() { c.cancel(); ... }
+  мутант: func (c *controller) stopAll() { /* c.cancel() убран */ ... }
+Команда: go test ./internal/orchestrator -race -count=1 -run TestStopCalledOnRunning -v
+Вывод с мутантом:
+    --- FAIL: TestStopCalledOnRunning (0.00s)
+        orchestrator_test.go:314: expected both xray stopped (2 stops), got 0
+    FAIL
+rc != 0 -> мутант убит: без cancel после n контекст не отменяется, stop() не вызывается
+  для запущенных xray, тест на остановку группы падает.
+Откат: c.cancel() восстановлен, тест зелёный.
+
+Мутант 2 — убрать волну 2 (вторая волна при 0 валидных не выполняется):
+  исход:  c2.runWave(cfg.URIs[limit:])
+  мутант: c2.runWave(cfg.URIs[len(cfg.URIs):])  (пустой срез, волна 2 не ищет)
+Команда: go test ./internal/orchestrator -race -count=1 -run TestWave2FindsLiveNode -v
+Вывод с мутантом:
+    --- FAIL: TestWave2FindsLiveNode (0.00s)
+        orchestrator_test.go:183: Run: no valid nodes
+    FAIL
+rc != 0 -> мутант убит: без волны 2 живая нода за окном не находится, тест падает.
+Откат: cfg.URIs[limit:] восстановлен, тест зелёный.
+
+После отката обоих мутантов:
+$ go test ./internal/orchestrator -race -count=1 -coverprofile=coverage.out
+ok  	github.com/OTumanov/ocvpn/internal/orchestrator	6.2x	coverage: 100.0% of statements
+rc=0 -> вызвазовление после отката подтверждено.
+
+Примечание: отказ от полного свипа мутаторов по правилу гейта (один точечный
+мутант на критическое поведение: cancel после n и волна 2).

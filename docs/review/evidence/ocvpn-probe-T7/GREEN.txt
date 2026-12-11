@@ -1,0 +1,45 @@
+T7 GREEN — после правок (ветка feat/ocvpn-probe, пакет internal/orchestrator).
+
+$ gofmt -l internal/orchestrator
+(пусто)
+
+$ go vet ./internal/orchestrator
+VET rc=0
+
+$ go build ./...
+BUILD rc=0 (весь модуль)
+
+$ go test ./internal/orchestrator -race -count=1
+ok  	github.com/OTumanov/ocvpn/internal/orchestrator	6.2x	(все 22 теста PASS под -race)
+TEST rc=0
+
+$ go test ./internal/orchestrator -count=1 -coverprofile=coverage.out -covermode=count
+ok  	github.com/OTumanov/ocvpn/internal/orchestrator	5.2x	coverage: 100.0% of statements
+$ go tool cover -func=coverage.out   (см. cover.txt) -> total: 100.0% (statements)
+Каждая функция: Run 100%, newController 100%, runWave 100%, probeOne 100%,
+stopAll 100%, writeTempConfig 100%.
+
+Реализовано (только internal/orchestrator/):
+- internal/orchestrator/orchestrator.go:
+  * Run(ctx, cfg Config, deps Deps) ([]string, error) — Config{N, Jobs, ProbeURL, URIs},
+    Deps интерфейс с Convert/Start/Probe/Allocate.
+  * Лимит кандидатов max(n*2, 10); воркеров не больше jobs (семафор).
+  * При ClassOK добавляем URI в результат; при len(result) == n — отменяем контекст
+    и вызываем stop() у всех запущенных xray (ранняя остановка).
+  * При 0 валидных после первой волны — одна повторная волна по остатку.
+  * При 1..n−1 — возврат с ErrPartial. Битый URI/convert_error — пропуск.
+  * writeTempConfig пишет конфиг во временный файл (0600) с tmp+подходом.
+- internal/orchestrator/orchestrator_test.go (22 теста):
+  TestEarlyStop, TestProbeCallsBounded, TestWave2FindsLiveNode,
+  TestConvertErrorDoesNotCrash, TestZeroValidReturnsError,
+  TestPartialSuccessReturnsErrPartial, TestContextCancellation,
+  TestResultsOrderIsAcceptanceOrder, TestStopCalledOnRunning,
+  TestAllocateCalled, TestCtxDoneAfterStart, TestCtxDoneAfterProbe,
+  TestWriteTempConfigErrorInProbeOne, TestRunWaveCtxCheck,
+  TestWriteTempConfigWriteFileError, TestWave2Partial,
+  TestRunInvalidN, TestRunInvalidJobs, TestRunEmptyURIs,
+  TestRunFewerThanLimit, TestAllocateError, TestStartError,
+  TestProbeError, TestWriteTempConfigErrors.
+
+Не троганы: go.mod, go.sum, cmd/, internal/config, internal/ports, internal/xray,
+internal/probe, internal/convert. Реальный xray не запускался, сети нет.
