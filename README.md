@@ -110,20 +110,20 @@ ocvpn --rm-host example.com    # убрать домен
 
 ```bash
 # вариант 1: gh CLI
-gh release download v1.6.0 -R OTumanov/ocvpn --pattern 'ocvpn-*.deb'
-sudo dpkg -i ocvpn-1.6.0-all.deb
+gh release download v1.6.4 -R OTumanov/ocvpn --pattern 'ocvpn-*.deb'
+sudo dpkg -i ocvpn-1.6.4-all.deb
 
 # вариант 2: прямой URL
-curl -L -o ocvpn-1.6.0-all.deb \
-  https://github.com/OTumanov/ocvpn/releases/download/v1.6.0/ocvpn-1.6.0-all.deb
-sudo dpkg -i ocvpn-1.6.0-all.deb
+curl -L -o ocvpn-1.6.4-all.deb \
+  https://github.com/OTumanov/ocvpn/releases/download/v1.6.4/ocvpn-1.6.4-all.deb
+sudo dpkg -i ocvpn-1.6.4-all.deb
 
 sudo systemctl enable --now ocvpn     # запустить демон
 ```
 
-Релиз: <https://github.com/OTumanov/ocvpn/releases/tag/v1.6.0> (ассеты
-`ocvpn-1.6.0-all.deb` и `SHA256SUMS`). Копия деба также лежит в репозитории:
-`release/ocvpn-1.6.0-all.deb`.
+Релиз: <https://github.com/OTumanov/ocvpn/releases/tag/v1.6.4> (ассеты
+`ocvpn-1.6.4-all.deb` и `SHA256SUMS`). Копия деба также лежит в репозитории:
+`release/ocvpn-1.6.4-all.deb`.
 
 `postinst` включает сервис, ставит команду `/ocvpn` в opencode и предлагает
 установить opencode, если его нет.
@@ -300,6 +300,7 @@ ocvpn --update
 | `OCVPN_BLOCKED_COUNTRIES` | страны exit-нод, которые не берём в пул (дефолт `RU,BY`) |
 | `OCVPN_GEO_QUARANTINE_HOURS` | карантин ноды за геоблок (дефолт `12`) |
 | `OCVPN_GOOGLE_POOL` | размер пула google.com для отдельного балансера (дефолт `3`); ноды проверяются по `https://www.google.com/generate_204`, трафик к `*.google.com` идёт через балансер `google` |
+| `OCVPN_GOOGLE_PROBE_URL` | URL проверки google-пула (дефолт `https://www.google.com/generate_204`) |
 | `OCVPN_MODEL_PROBE` | `1` — проверять доступность free-моделей opencode (ping); `0` — отключить: не читать `auth.json`/`opencode.db` и не делать curl |
 | `OCVPN_NO_ELEVATE` | `1` — не перезапускаться через `sudo` |
 | `OCVPN_REPO` | GitHub-репо для `--update` |
@@ -360,7 +361,7 @@ OCVPN_COV_LIST=1 bash tests/coverage.sh   # список непокрытых с
 ## Сборка пакетов
 
 ```bash
-bash packaging/debian/build.sh 1.6.0   # dist/ocvpn-1.6.0-all.deb
+bash packaging/debian/build.sh 1.6.4   # dist/ocvpn-1.6.4-all.deb
 bash packaging/macos/build-pkg.sh      # .pkg (только на Mac)
 ```
 

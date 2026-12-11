@@ -118,4 +118,32 @@ rotate_now >/dev/null 2>&1; rc=$?
 check "quarantine: нет nodes.json rc=0" "0" "$rc"
 unset OCVPN_BALANCED_ACTIVE
 
+# --- balanced rotation: неудачный rebuild НЕ карантинит старый пул ---
+echo "=== [B-y2] неудачный rebuild: карантина нет ==="
+d3="$(mk)"
+printf '%s' '[{"tag":"node-1","protocol":"vless","settings":{"address":"10.0.0.3","port":10003}}]' > "$d3/nodes.json"
+mkdir -p "$TMPDIR/balanced"
+cp "$d3/nodes.json" "$TMPDIR/balanced/nodes.json"
+export OCVPN_BALANCED_ACTIVE=1
+: > "$WORK/q_fail.log"
+quarantine_add() { printf '%s %s %s %s %s\n' "$1" "$2" "$3" "$4" "$5" >> "$WORK/q_fail.log"; return 0; }
+rebuild_balanced_pool() { return 1; }
+ROTATING=0
+rotate_now >/dev/null 2>&1
+check "quarantine: при провале rebuild не вызван" "0" "$(grep -c . "$WORK/q_fail.log" || true)"
+unset OCVPN_BALANCED_ACTIVE
+
+# --- balanced rotation: пустой ACTIVE_EXIT_IP -> маркер balanced ---
+echo "=== [B-y3] пустой ACTIVE_EXIT_IP -> balanced ==="
+export OCVPN_BALANCED_ACTIVE=1
+unset ACTIVE_EXIT_IP
+: > "$WORK/q_mark.log"
+quarantine_add() { printf '%s %s %s %s %s\n' "$1" "$2" "$3" "$4" "$5" >> "$WORK/q_mark.log"; return 0; }
+rebuild_balanced_pool() { return 0; }
+ROTATING=0
+rotate_now >/dev/null 2>&1
+check "quarantine: маркер balanced вместо пустого IP" "1" \
+    "$(grep -c '^10.0.0.3 10003 balanced manual rotate 1$' "$WORK/q_mark.log")"
+unset OCVPN_BALANCED_ACTIVE
+
 finish

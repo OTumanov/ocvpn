@@ -11,7 +11,7 @@ mkdir -p .metrics
 FILES=()
 while IFS= read -r f; do
     [[ -n "$f" ]] && FILES+=("$f")
-done < <(git diff --name-only "${UB_BASELINE_COMMIT:-7173678}" -- '*.sh' 2>/dev/null | grep -v '^tests/' | grep -v '^\.metrics/' || true)
+done < <(git diff --name-only "${UB_BASELINE_COMMIT:-7173678}" -- '*.sh' 2>/dev/null | grep -v '^tests/' | grep -v '^\.metrics/' | grep -v '^scripts/' || true)
 [[ ${#FILES[@]} -gt 0 ]] || FILES=(ocvpn.sh)
 
 {

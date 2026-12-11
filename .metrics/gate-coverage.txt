@@ -2,7 +2,7 @@
   ocvpn-coverage.sh → rc=0, Итог: PASS=168 FAIL=0
   cov-00-smoke.sh → rc=0, Итог: PASS=7 FAIL=0
   cov-api.sh → rc=0, Итог: PASS=11 FAIL=0
-  cov-balancer.sh → rc=0, Итог: PASS=37 FAIL=0
+  cov-balancer.sh → rc=0, Итог: PASS=39 FAIL=0
   cov-banner.sh → rc=0, Итог: PASS=10 FAIL=0
   cov-cli.sh → rc=0, Итог: PASS=99 FAIL=0
   cov-command.sh → rc=0, Итог: PASS=16 FAIL=0
@@ -12,7 +12,7 @@
   cov-edge.sh → rc=0, Итог: PASS=57 FAIL=0
   cov-fill.sh → rc=0, Итог: PASS=6 FAIL=0
   cov-final.sh → rc=0, Итог: PASS=10 FAIL=0
-  cov-hardening.sh → rc=0, Итог: PASS=66 FAIL=0
+  cov-hardening.sh → rc=0, Итог: PASS=69 FAIL=0
   cov-keys.sh → rc=0, Итог: PASS=125 FAIL=0
   cov-modeprobe.sh → rc=0, Итог: PASS=4 FAIL=0
   cov-net.sh → rc=0, Итог: PASS=8 FAIL=0
@@ -20,13 +20,13 @@
   cov-regress.sh → rc=0, Итог: PASS=23 FAIL=0
   cov-route-macos.sh → rc=0, Итог: PASS=35 FAIL=0
   cov-run.sh → rc=0, Итог: PASS=3 FAIL=0
-  cov-secrets.sh → rc=0, Итог: PASS=11 FAIL=0
+  cov-secrets.sh → rc=0, Итог: PASS=12 FAIL=0
   cov-source.sh → rc=0, Итог: PASS=5 FAIL=0
   cov-status.sh → rc=0, Итог: PASS=152 FAIL=0
   cov-subs-routes.sh → rc=0, Итог: PASS=125 FAIL=0
   cov-telegram.sh → rc=0, Итог: PASS=8 FAIL=0
   cov-update.sh → rc=0, Итог: PASS=28 FAIL=0
-Тесты суммарно: PASS=1280 FAIL=0
-COVERAGE ocvpn.sh: 1667/1749 = 95.3%
-Непокрытых исполняемых строк: 82
-Порог покрытия: 95% (факт 95.3%)
+Тесты суммарно: PASS=1286 FAIL=0
+COVERAGE ocvpn.sh: 1678/1762 = 95.2%
+Непокрытых исполняемых строк: 84
+Порог покрытия: 95% (факт 95.2%)

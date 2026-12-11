@@ -30,17 +30,17 @@ command -v curl python3
 ### Linux (Debian/Ubuntu, systemd) — из GitHub Release (рекомендуется)
 
 ```sh
-gh release download v1.6.0 -R OTumanov/ocvpn --pattern 'ocvpn-*.deb'
-sudo dpkg -i ocvpn-1.6.0-all.deb
+gh release download v1.6.4 -R OTumanov/ocvpn --pattern 'ocvpn-*.deb'
+sudo dpkg -i ocvpn-1.6.4-all.deb
 sudo systemctl enable --now ocvpn
 ```
 
 Или прямой URL:
 
 ```sh
-curl -L -o ocvpn-1.6.0-all.deb \
-  https://github.com/OTumanov/ocvpn/releases/download/v1.6.0/ocvpn-1.6.0-all.deb
-sudo dpkg -i ocvpn-1.6.0-all.deb
+curl -L -o ocvpn-1.6.4-all.deb \
+  https://github.com/OTumanov/ocvpn/releases/download/v1.6.4/ocvpn-1.6.4-all.deb
+sudo dpkg -i ocvpn-1.6.4-all.deb
 sudo systemctl enable --now ocvpn
 ```
 
@@ -169,7 +169,7 @@ ocvpn --cleanup            # снять маршруты/hosts
 ```sh
 bash ocvpn-tests.sh          # функциональные (моки)
 bash tests/coverage.sh       # покрытие + гейт 95%
-bash packaging/debian/build.sh 1.6.0
+bash packaging/debian/build.sh 1.6.4
 ```
 
 Для покрытия нужен bash ≥ 4.1.

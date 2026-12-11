@@ -47,8 +47,10 @@ parse_pinned_subs() { printf 'https://a.example/sub?token=ZZZ\n'; }
 rm -f "$OCVPN_STATE_DIR/dynamic_subs" "$OCVPN_STATE_DIR/tg_pinned.hash"
 tg_update_dynamic_subs >/dev/null 2>&1 || true
 check "dynamic_subs: режим" "600" "$(stat -c %a "$OCVPN_STATE_DIR/dynamic_subs")"
-check "dynamic_subs: токен не в файле? (URL сохраняется как есть, режим 600)" \
+check "dynamic_subs: файл создан" \
     "1" "$(test -s "$OCVPN_STATE_DIR/dynamic_subs" && echo 1 || echo 0)"
+check "dynamic_subs: не читается другими (нет group/other битов)" \
+    "1" "$(m=$(stat -c %a "$OCVPN_STATE_DIR/dynamic_subs"); (( (8#$m & 077) == 0 )) && echo 1 || echo 0)"
 eval "$SAVE_TG"
 eval "$SAVE_PARSE"
 

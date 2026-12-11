@@ -34,8 +34,10 @@ SUBS_URL="$SUBS_FALLBACK_URL"
 check "_elevate_args: fallback -> только user-home" \
     "--user-home"$'\n'"$HOME" "$(_elevate_args)"
 SUBS_URL="https://custom/sub"
-check "_elevate_args: своя подписка -> --subs" \
-    "--user-home"$'\n'"$HOME"$'\n'"--subs"$'\n'"https://custom/sub" "$(_elevate_args)"
+check "_elevate_args: своя подписка НЕ в argv (только env)" \
+    "--user-home"$'\n'"$HOME" "$(_elevate_args)"
+check_true "_elevate_args: токена нет в аргументах" \
+    bash -c '! _elevate_args | grep -q "custom/sub"'
 OCVPN_SUBS_FILE="$WORK/keys.txt"
 check "_elevate_args: OCVPN_SUBS_FILE -> --subs" \
     "--user-home"$'\n'"$HOME"$'\n'"--subs"$'\n'"$WORK/keys.txt" "$(_elevate_args)"
@@ -85,6 +87,12 @@ check "_elevate_active: root -> 1" "1" "$(id() { echo 0; }; _elevate_active; ech
 check "maybe_elevate dry-run: SUDO-строка" \
     "SUDO $0 --user-home $HOME --daemon" \
     "$(id() { echo 1000; }; OCVPN_ASSUME_TTY=1 OCVPN_ELEVATE_DRYRUN=1 maybe_elevate --daemon 2>/dev/null)"
+
+# Секрет подписки передаётся через окружение, а не через argv (ps aux).
+_out="$(id() { echo 1000; }; SUBS_URL='https://custom/sub?token=SECRET' \
+    OCVPN_ASSUME_TTY=1 OCVPN_ELEVATE_DRYRUN=1 maybe_elevate --daemon 2>/dev/null)"
+check_true "dry-run: --preserve-env=OCVPN_SUBS_URL" grep -q -- '--preserve-env=OCVPN_SUBS_URL' <<<"$_out"
+check_true "dry-run: токен не попал в argv" test -z "$(grep -F 'SECRET' <<<"$_out")"
 
 # ===========================================================================
 echo "=== [6] _self_and_ancestors / _is_own_proc ==="

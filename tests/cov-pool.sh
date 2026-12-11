@@ -65,7 +65,7 @@ check "pool: node_probe мёртвая -> 1" "1" "$?"
 # node_probe_ok: живой (фейковый xray спит, curl отдаёт 204) -> 0
 cat > "$WORK/fake-xray" <<'EOF'
 #!/usr/bin/env bash
-sleep 5
+sleep 30
 EOF
 chmod +x "$WORK/fake-xray"
 curl() { printf '204'; }

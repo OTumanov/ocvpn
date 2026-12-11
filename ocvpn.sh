@@ -2366,13 +2366,14 @@ rotate_now() {
     [[ "$ROTATING" == "1" ]] && { warn "Ротация уже идёт, пропускаю"; return 0; }
     if [[ "${OCVPN_BALANCED_ACTIVE:-0}" == "1" ]]; then
         ROTATING=1
-        # Карантиним текущие ноды пула перед пересборкой, чтобы старый exit IP
-        # не вернулся в ротацию после rebuild. Нет файла/полей — тихо пропускаем.
+        # Запоминаем текущие ноды. Карантин ставим ТОЛЬКО после успешного
+        # rebuild: иначе неудачная ротация (<3 валидных нод) оставит старый
+        # пул работать, но его ноды уже будут забанены — следующий rebuild
+        # отфильтрует их и пул опустеет.
+        local old_nodes_file="$TMPDIR/old_nodes.$$"
+        : > "$old_nodes_file"
         if [[ -r "$TMPDIR/balanced/nodes.json" ]]; then
-            while IFS=' ' read -r _addr _port; do
-                [[ -n "$_addr" && -n "$_port" ]] || continue
-                quarantine_add "$_addr" "$_port" "$ACTIVE_EXIT_IP" "manual rotate" 1
-            done < <(python3 - "$TMPDIR/balanced/nodes.json" <<'PY'
+            python3 - "$TMPDIR/balanced/nodes.json" > "$old_nodes_file" <<'PY'
 import json, sys
 try:
     nodes = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -2389,10 +2390,19 @@ for ob in nodes:
     if addr and port:
         print(f"{addr} {port}")
 PY
-            )
         fi
         log "ротация (balanced): пересобираю пул"
-        rebuild_balanced_pool || warn "balanced: ротация не удалась, старый пул мог остаться"
+        if rebuild_balanced_pool; then
+            while IFS=' ' read -r _addr _port; do
+                [[ -n "$_addr" && -n "$_port" ]] || continue
+                # Не плодим дубликаты, если нода уже в карантине.
+                quarantine_blocked "$_addr" "$_port" "" 2>/dev/null && continue
+                quarantine_add "$_addr" "$_port" "${ACTIVE_EXIT_IP:-balanced}" "manual rotate" 1
+            done < "$old_nodes_file"
+        else
+            warn "balanced: ротация не удалась, старый пул оставлен без карантина"
+        fi
+        rm -f "$old_nodes_file"
         ROTATING=0
         return 0
     fi
@@ -3352,10 +3362,10 @@ do_status() {
     fi
     # остатки probe-процессов xray
     local probe_n=0
-    probe_n="$( { pgrep -f "xray run -c /tmp/opencode-vpn" 2>/dev/null || true; } | grep -c . )" || true
+    probe_n="$( { pgrep -u "$(id -u)" -f "xray run -c /tmp/opencode-vpn" 2>/dev/null || true; } | grep -c . )" || true
     echo "probe-xray: $probe_n"
     local watch_n=0
-    watch_n="$( { pgrep -f 'ocvpn --watch' 2>/dev/null || true; } | grep -c . )" || true
+    watch_n="$( { pgrep -u "$(id -u)" -f 'ocvpn --watch' 2>/dev/null || true; } | grep -c . )" || true
     echo "вотчдоги: $watch_n"
     if [[ -f "$WATCH_PIDFILE" ]] && kill -0 "$(cat "$WATCH_PIDFILE" 2>/dev/null)" 2>/dev/null; then
         echo "вотчдог: запущен (pid $(cat "$WATCH_PIDFILE"))"
@@ -3424,10 +3434,9 @@ _elevate_args() {
     [[ $have_home -eq 0 ]] && extra+=(--user-home "${OCVPN_USER_HOME:-$HOME}")
     if [[ $have_subs -eq 0 && -n "${OCVPN_SUBS_FILE:-}" ]]; then
         extra+=(--subs "$OCVPN_SUBS_FILE")
-    elif [[ $have_subs -eq 0 && -n "${SUBS_URL:-}" \
-            && "$SUBS_URL" != "$SUBS_FALLBACK_URL" ]]; then
-        extra+=(--subs "$SUBS_URL")
     fi
+    # SUBS_URL с токеном НЕ кладём в argv: он уходит в дочерний процесс через
+    # OCVPN_SUBS_URL + sudo --preserve-env (иначе токен виден в ps aux).
     [[ ${#extra[@]} -gt 0 ]] && printf '%s\n' "${extra[@]}"
     return 0
 }
@@ -3453,16 +3462,28 @@ _self_path() {
 _elevate_exec() {
     local self="$1"; shift
     printf '%s\n' "[i] Для маршрутизации нужен root — перезапускаю через sudo…" >&2
+    local -a sudo_args=()
+    [[ -n "${OCVPN_SUBS_URL:-}" ]] && sudo_args+=(--preserve-env=OCVPN_SUBS_URL)
     if [[ -n "${OCVPN_ELEVATE_DRYRUN:-}" ]]; then
-        printf 'SUDO %s' "$self"; printf ' %s' "$@"; printf '\n'
+        printf 'SUDO'
+        [[ ${#sudo_args[@]} -gt 0 ]] && printf ' %s' "${sudo_args[@]}"
+        printf ' %s' "$self"; printf ' %s' "$@"; printf '\n'
         return 0
     fi
-    exec sudo "$self" "$@"
+    if [[ ${#sudo_args[@]} -gt 0 ]]; then
+        exec sudo "${sudo_args[@]}" "$self" "$@"
+    else
+        exec sudo "$self" "$@"
+    fi
 }
 
 maybe_elevate() {
     _elevate_active || return 0
     local self; self="$(_self_path)"
+    # Секрет не в argv: дочерний процесс получает подписку из окружения.
+    if [[ -n "${SUBS_URL:-}" && "$SUBS_URL" != "$SUBS_FALLBACK_URL" ]]; then
+        export OCVPN_SUBS_URL="$SUBS_URL"
+    fi
     local -a extra=() a
     while IFS= read -r a; do [[ -n "$a" ]] && extra+=("$a"); done \
         < <(_elevate_args "$@")

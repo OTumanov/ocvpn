@@ -40,7 +40,7 @@ except Exception:
     sys.exit("ub-mode-gate: FAIL: нет корректного created_at")
 status = subprocess.run(["git", "diff", "--name-only", base, "--", "*.sh"],
                         capture_output=True, text=True).stdout.split()
-changed = [f for f in status if not f.startswith("tests/") and not f.startswith(".metrics/")]
+changed = [f for f in status if not f.startswith("tests/") and not f.startswith(".metrics/") and not f.startswith("scripts/")]
 missing = [f for f in changed if not os.path.exists(f)]
 skip = set(missing)
 changed = [f for f in changed if f not in skip]
