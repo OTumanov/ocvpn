@@ -1,0 +1,56 @@
+$ go test ./internal/convert -race -count=1 -v
+=== RUN   TestConvertGolden
+=== RUN   TestConvertGolden/vless-tls
+=== RUN   TestConvertGolden/vless-ws
+=== RUN   TestConvertGolden/vmess
+=== RUN   TestConvertGolden/trojan
+=== RUN   TestConvertGolden/ss
+=== RUN   TestConvertGolden/socks
+--- PASS: TestConvertGolden (0.71s)
+    --- PASS: TestConvertGolden/vless-tls (0.18s)
+    --- PASS: TestConvertGolden/vless-ws (0.19s)
+    --- PASS: TestConvertGolden/vmess (0.06s)
+    --- PASS: TestConvertGolden/trojan (0.16s)
+    --- PASS: TestConvertGolden/ss (0.04s)
+    --- PASS: TestConvertGolden/socks (0.08s)
+=== RUN   TestConvertBrokenURI
+=== RUN   TestConvertBrokenURI/no-port
+=== RUN   TestConvertBrokenURI/broken
+--- PASS: TestConvertBrokenURI (0.33s)
+    --- PASS: TestConvertBrokenURI/no-port (0.16s)
+    --- PASS: TestConvertBrokenURI/broken (0.17s)
+=== RUN   TestConvertTimeoutKillsHungBash
+--- PASS: TestConvertTimeoutKillsHungBash (0.20s)
+=== RUN   TestConvertEmptyScriptPath
+--- PASS: TestConvertEmptyScriptPath (0.00s)
+=== RUN   TestConvertMissingScript
+--- PASS: TestConvertMissingScript (0.00s)
+=== RUN   TestConvertScriptExitsZeroButNoConfig
+--- PASS: TestConvertScriptExitsZeroButNoConfig (0.00s)
+=== RUN   TestConvertBadJSON
+--- PASS: TestConvertBadJSON (0.00s)
+=== RUN   TestConvertNoOutbounds
+--- PASS: TestConvertNoOutbounds (0.00s)
+=== RUN   TestConvertOutboundNotObject
+--- PASS: TestConvertOutboundNotObject (0.00s)
+=== RUN   TestConvertOutboundEmptyObject
+--- PASS: TestConvertOutboundEmptyObject (0.00s)
+=== RUN   TestConvertCanceledContext
+--- PASS: TestConvertCanceledContext (0.00s)
+=== RUN   TestConvertMkdirTempError
+--- PASS: TestConvertMkdirTempError (0.00s)
+=== RUN   TestConvertInDirMkdirError
+--- PASS: TestConvertInDirMkdirError (0.00s)
+=== RUN   TestExtractProxyOutboundErrors
+=== RUN   TestExtractProxyOutboundErrors/bad-json
+=== RUN   TestExtractProxyOutboundErrors/no-outbounds
+=== RUN   TestExtractProxyOutboundErrors/not-object
+=== RUN   TestExtractProxyOutboundErrors/empty-object
+--- PASS: TestExtractProxyOutboundErrors (0.00s)
+    --- PASS: TestExtractProxyOutboundErrors/bad-json (0.00s)
+    --- PASS: TestExtractProxyOutboundErrors/no-outbounds (0.00s)
+    --- PASS: TestExtractProxyOutboundErrors/not-object (0.00s)
+    --- PASS: TestExtractProxyOutboundErrors/empty-object (0.00s)
+PASS
+ok  	github.com/OTumanov/ocvpn/internal/convert	2.274s
+EXIT:0

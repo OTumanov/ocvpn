@@ -1,0 +1,61 @@
+$ go test ./internal/convert -race -count=1 -v
+(stub: Convert returns (Outbound{}, nil) — no bash call, no parsing)
+
+=== RUN   TestConvertGolden
+=== RUN   TestConvertGolden/vless-tls
+    convert_test.go:114: unmarshal for normalize: unexpected end of JSON input
+
+=== RUN   TestConvertGolden/vless-ws
+    convert_test.go:114: unmarshal for normalize: unexpected end of JSON input
+
+=== RUN   TestConvertGolden/vmess
+    convert_test.go:114: unmarshal for normalize: unexpected end of JSON input
+
+=== RUN   TestConvertGolden/trojan
+    convert_test.go:114: unmarshal for normalize: unexpected end of JSON input
+
+=== RUN   TestConvertGolden/ss
+    convert_test.go:114: unmarshal for normalize: unexpected end of JSON input
+
+=== RUN   TestConvertGolden/socks
+    convert_test.go:114: unmarshal for normalize: unexpected end of JSON input
+
+--- FAIL: TestConvertGolden (0.00s)
+    --- FAIL: TestConvertGolden/vless-tls (0.00s)
+    --- FAIL: TestConvertGolden/vless-ws (0.00s)
+    --- FAIL: TestConvertGolden/vmess (0.00s)
+    --- FAIL: TestConvertGolden/trojan (0.00s)
+    --- FAIL: TestConvertGolden/ss (0.00s)
+    --- FAIL: TestConvertGolden/socks (0.00s)
+=== RUN   TestConvertBrokenURI
+=== RUN   TestConvertBrokenURI/no-port
+    convert_test.go:134: Convert(no-port): expected error, got nil
+=== RUN   TestConvertBrokenURI/broken
+    convert_test.go:134: Convert(broken): expected error, got nil
+--- FAIL: TestConvertBrokenURI (0.00s)
+    --- FAIL: TestConvertBrokenURI/no-port (0.00s)
+    --- FAIL: TestConvertBrokenURI/broken (0.00s)
+FAIL
+FAIL	github.com/OTumanov/ocvpn/internal/convert	0.014s
+FAIL
+EXIT:1
+
+---
+$ go test ./internal/convert -race -count=1 -run TestConvertTimeout
+(первая реализация: exec.CommandContext без Setpgid/Cancel/WaitDelay, ctx.Err() не обёрнут %w;
+ зависший sleep держал stdout pipe -> CombinedOutput ждал 60s, DeadlineExceeded не в цепочке)
+
+--- FAIL: TestConvertTimeoutKillsHungBash (60.01s)
+    convert_test.go:163: expected DeadlineExceeded in chain, got convert_error: context deadline exceeded: 
+FAIL
+FAIL	github.com/OTumanov/ocvpn/internal/convert	61.158s
+FAIL
+EXIT:1
+
+Причина: bash убит по контексту, но дочерний sleep унаследовал pipe и держал его 60с;
+к тому же ctx.Err() форматировался через %v (не %w) — цепочка errors.Is терялась.
+Фикс: Setpgid+Cancel(kill -pgid)+WaitDelay, и fmt.Errorf("%w: %w", ErrConvert, ctx.Err()).
+
+$ go test ./internal/convert -race -count=1 -run TestConvertTimeout
+ok  	github.com/OTumanov/ocvpn/internal/convert	1.217s
+EXIT:0

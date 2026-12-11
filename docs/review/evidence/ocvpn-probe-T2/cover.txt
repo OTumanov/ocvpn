@@ -1,0 +1,8 @@
+$ go test ./internal/convert -coverprofile=/tmp/convert-cover.out -covermode=atomic -count=1 ./internal/convert
+ok  	github.com/OTumanov/ocvpn/internal/convert	1.271s	coverage: 100.0% of statements
+
+$ go tool cover -func=/tmp/convert-cover.out
+github.com/OTumanov/ocvpn/internal/convert/convert.go:34:	Convert			100.0%
+github.com/OTumanov/ocvpn/internal/convert/convert.go:46:	convertInDir		100.0%
+github.com/OTumanov/ocvpn/internal/convert/convert.go:91:	extractProxyOutbound	100.0%
+total:								(statements)		100.0%

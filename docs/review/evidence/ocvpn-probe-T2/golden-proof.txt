@@ -1,0 +1,7 @@
+$ diff -ru <(sha256sum of golden fixtures) vs T2P source
+OK socks == T2P/HEAD
+OK ss == T2P/HEAD
+OK trojan == T2P/HEAD
+OK vless-tls == T2P/HEAD
+OK vless-ws == T2P/HEAD
+OK vmess == T2P/HEAD

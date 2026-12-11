@@ -1,0 +1,53 @@
+{
+    "log": { "loglevel": "warning" },
+    "inbounds": [
+        {
+            "tag": "socks",
+            "port": 10808,
+            "listen": "127.0.0.1",
+            "protocol": "socks",
+            "settings": { "auth": "noauth", "udp": true }
+        },
+        {
+            "tag": "http",
+            "port": 10809,
+            "listen": "127.0.0.1",
+            "protocol": "http"
+        },
+        {
+            "tag": "transparent",
+            "port": 12345,
+            "listen": "127.0.0.1",
+            "protocol": "dokodemo-door",
+            "settings": {
+                "network": "tcp",
+                "followRedirect": true
+            },
+            "sniffing": {
+                "enabled": true,
+                "destOverride": ["http", "tls"]
+            }
+        }
+    ],
+    "outbounds": [
+        {
+            "tag": "proxy",
+            "protocol": "socks",
+            "settings": {
+                "servers": [
+                    { "address": "socks.example.com", "port": 1080,
+                    "users": [ { "user": "t2puser", "pass": "t2ppass" } ] }
+                ]
+            },
+            "streamSettings": { "network": "tcp" }
+        },
+        { "tag": "direct", "protocol": "freedom" }
+    ],
+    "routing": {
+        "domainStrategy": "AsIs",
+        "rules": [
+            { "type": "field", "inboundTag": ["transparent"], "outboundTag": "proxy" },
+            { "type": "field", "outboundTag": "direct", "ip": ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4", "::1/128", "fc00::/7", "fe80::/10"] }
+        ]
+    }
+}

@@ -1,0 +1,26 @@
+== MUTANT A: убрать спец-ветку ctx.Err() (таймаут/отмена теряет причину в цепочке) ==
+mutated
+--- FAIL: TestConvertTimeoutKillsHungBash (0.20s)
+    convert_test.go:163: expected DeadlineExceeded in chain, got convert_error: signal: killed: 
+FAIL
+FAIL	github.com/OTumanov/ocvpn/internal/convert	0.214s
+FAIL
+EXIT:1
+== restored ==
+ok  	github.com/OTumanov/ocvpn/internal/convert	1.216s
+EXIT:0
+
+== MUTANT B: убрать проверку пустого outbound[0] (битый/пустой outbound принимается) ==
+mutated
+--- FAIL: TestConvertOutboundEmptyObject (0.00s)
+    convert_test.go:271: expected error
+--- FAIL: TestExtractProxyOutboundErrors (0.00s)
+    --- FAIL: TestExtractProxyOutboundErrors/empty-object (0.00s)
+        convert_test.go:343: expected error
+FAIL
+FAIL	github.com/OTumanov/ocvpn/internal/convert	0.014s
+FAIL
+EXIT:1
+== restored ==
+ok  	github.com/OTumanov/ocvpn/internal/convert	1.015s
+EXIT:0

@@ -1,0 +1,70 @@
+{
+    "log": { "loglevel": "warning" },
+    "inbounds": [
+        {
+            "tag": "socks",
+            "port": 10808,
+            "listen": "127.0.0.1",
+            "protocol": "socks",
+            "settings": { "auth": "noauth", "udp": true }
+        },
+        {
+            "tag": "http",
+            "port": 10809,
+            "listen": "127.0.0.1",
+            "protocol": "http"
+        },
+        {
+            "tag": "transparent",
+            "port": 12345,
+            "listen": "127.0.0.1",
+            "protocol": "dokodemo-door",
+            "settings": {
+                "network": "tcp",
+                "followRedirect": true
+            },
+            "sniffing": {
+                "enabled": true,
+                "destOverride": ["http", "tls"]
+            }
+        }
+    ],
+    "outbounds": [
+        {
+            "tag": "proxy",
+            "protocol": "vmess",
+            "settings": {
+                "address": "vmess-node.example.com",
+                "port": 443,
+                "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+                "alterId": 0,
+                "security": "auto",
+                "level": 0
+            },
+            "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "tlsSettings": {
+        "serverName": "vmess-node.example.com",
+        "allowInsecure": false
+    },
+    "wsSettings": {
+        "path": "/ws-path",
+        "headers": {
+            "Host": "cdn.example.com"
+        }
+    }
+    
+    
+}
+        },
+        { "tag": "direct", "protocol": "freedom" }
+    ],
+    "routing": {
+        "domainStrategy": "AsIs",
+        "rules": [
+            { "type": "field", "inboundTag": ["transparent"], "outboundTag": "proxy" },
+            { "type": "field", "outboundTag": "direct", "ip": ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4", "::1/128", "fc00::/7", "fe80::/10"] }
+        ]
+    }
+}
