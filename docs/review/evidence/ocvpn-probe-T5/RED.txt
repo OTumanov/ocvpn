@@ -1,0 +1,17 @@
+T5 RED — состояние «до правки» (ветка feat/ocvpn-probe, пакет internal/xray отсутствует).
+
+Нет internal/xray/, ни тестов менеджера xray-процесса:
+- go test ./internal/xray -> пакет не существует, нет Start/Stop/Wait.
+- Нет SysProcAttr{Setpgid: true}, нет dial-retry готовности, нет kill(-pgid),
+  нет Wait (зомби), нет очистки tmp, нет fake-xray-стаба.
+
+Требования плана §T5:
+- Start(ctx, configPath string, startup time.Duration) (*Process, error):
+  exec.CommandContext + SysProcAttr{Setpgid: true};
+- готовность: dial-retry на 127.0.0.1:<socksPort> до startup, иначе ошибка;
+- Stop()/Wait(): kill(-pgid, SIGTERM), затем SIGKILL по таймауту, обязательный
+  cmd.Wait() (без зомби), идемпотентность;
+- temp-каталог конфига создаётся и удаляется (в т.ч. при отмене);
+- тесты: fake-xray-скрипт (bash) в testdata/, форкает ребёнка и слушает
+  127.0.0.1:<port>; проверки readiness, kill группы (ребёнок мёртв), Wait,
+  очистка tmp, идемпотентный Stop; без реального xray и сети.

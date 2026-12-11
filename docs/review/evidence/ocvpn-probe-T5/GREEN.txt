@@ -1,0 +1,37 @@
+T5 GREEN — после правок (ветка feat/ocvpn-probe, пакет internal/xray).
+
+$ gofmt -l internal/xray
+(пусто)
+
+$ go vet ./internal/xray
+VET rc=0
+
+$ go test ./internal/xray -race -count=1 -coverprofile=coverage.out
+ok  	github.com/OTumanov/ocvpn/internal/xray	2.72x  (все 16 тестов PASS под -race)
+TEST rc=0
+
+$ go tool cover -func=coverage.out
+github.com/OTumanov/ocvpn/internal/xray/manager.go:46:	Start		100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:82:	Stop		100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:131:	normalizeWaitErr	100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:147:	Wait		100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:171:	stop		100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:217:	socksPortFromConfig	100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:237:	waitReady		100.0%
+total:					(statements)	100.0%
+
+Проверено поведение (тесты, fake-xray-стаб в testdata/, сеть не используется):
+- Start запускает «xray» (подменяется на testdata/fake-xray.sh через PATH) с
+  SysProcAttr{Setpgid: true} — процесс becomes group leader.
+- Готовность: dial-retry на 127.0.0.1:<port> до startup; иначе ошибка
+  (TestStartReadinessTimeout, TestContextCancelStopsGroup).
+- Stop(): kill(-pgid, SIGTERM), при игноре SIGTERM — эскалация до SIGKILL
+  после stopGrace (TestStopSigKillEscalation, TestStopSigKillInStop);
+  обязательный cmd.Wait() (без зомби — TestNoZombieAfterStop);
+  идемпотентен (TestStartStopHappyPath, TestWaitWithoutStop).
+- Temp-каталог создаётся и удаляется, в т.ч. при отказе старта/отмене
+  (TestTempDirRemoved, TestStartTmpDirFail, TestStartExecError, TestStartBadConfig).
+- После прогона pgrep -f 'fake-xray' пуст (нет сирот/зомби).
+
+Не троганы: go.mod, go.sum, cmd/, internal/config, internal/ports, internal/convert.
+Реальный xray не запускался, сети нет.

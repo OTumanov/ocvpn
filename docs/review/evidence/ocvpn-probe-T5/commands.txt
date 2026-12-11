@@ -1,0 +1,43 @@
+$ cd /home/it-2/ocvpn-probe
+
+# 0. RED (до правки): пакет internal/xray отсутствует, нет Start/Stop/Wait,
+#   нет Setpgid/dial-retry/убийства группы/очистки tmp/файловых тестов.
+
+# 1. Создан internal/xray/manager.go:
+#    - Process{cmd, pgid, tmpDir} + Start(ctx, configPath, startup) (*Process, error)
+#    - Start: exec.CommandContext("xray", "-c", configPath) +
+#      SysProcAttr{Setpgid: true}; dial-retry 127.0.0.1:<port> до startup;
+#      при отказе — kill группы, Wait, удаление tmp.
+#    - Stop(): kill(-pgid, SIGTERM), таймаут stopGrace (5s, var) -> SIGKILL,
+#      обязательный cmd.Wait(), идемпотентный, удаление tmp.
+#    - Wait(): разбор, идемпотентный.
+#    - socksPortFromConfig (поле "port" JSON), waitReady (dial-retry).
+#    - stopGrace, tmpBase — var-knobby для тестов.
+# 2. Создан internal/xray/testdata/fake-xray.sh (стаб, geen реального xray):
+#    - читает порт из JSON-конфига, форкает python3-ребёнка на 127.0.0.1:<port>,
+#      лидер группы бесконечно спит; FAKE_XRAY_DELAY/IGNORE_TERM/EXIT — knobby.
+# 3. Создан internal/xray/manager_test.go (16 тестов):
+#    TestStartStopHappyPath, TestNoZombieAfterStop, TestStartStartupZero,
+#    TestStopSigKillEscalation, TestWaitWithoutStop, TestSocksPortFromConfigErrors,
+#    TestStartBadConfig, TestStopSigKillInStop, TestStartTmpDirFail,
+#    TestStartExecError, TestStopCmdNil, TestNormalizeWaitErr,
+#    TestStartReadinessTimeout, TestContextCancelStopsGroup,
+#    TestTempDirRemoved, TestOrphansKilled.
+
+# 2. Гейт T5:
+$ gofmt -l internal/xray          -> (пусто)
+$ go vet ./internal/xray          -> rc=0
+$ go test ./internal/xray -race -count=1 -coverprofile=coverage.out
+  ok  	github.com/OTumanov/ocvpn/internal/xray	2.7x	coverage: 100.0% of statements
+  TEST rc=0
+$ go tool cover -func=coverage.out -> все функции 100%, total 100% (см. cover.txt)
+$ pgrep -f 'fake-xray'            -> пусто после прогона (нет сирот/зомби)
+
+# 3. Мутанты (по одному за раз):
+#    M1 убрать Setpgid   -> TestOrphansKilled FAIL (не лидер группы/сирота)
+#    M2 убрать Wait       -> TestNoZombieAfterStop FAIL (зомби)
+#    Оба откатаны, после отката гейт зелёный, покрытие 100%.
+
+# 4. Не троганы: go.mod, go.sum, cmd/, internal/config, internal/ports, internal/convert.
+#    ocvpn / systemctl / iptables не запускались; только локальные слушатели 127.0.0.1
+#    внутри тестов через fake-xray-стаб; сети нет.

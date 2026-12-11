@@ -1,0 +1,33 @@
+T5 точки мутации (два точечных мутанта, по одному за раз; полный свип запрещён).
+
+Мутант 1 — убрать Setpgid (процесс не становится лидером группы):
+  исход:  cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+  мутант: cmd.SysProcAttr = &syscall.SysProcAttr{}   (Setpgid убран)
+Команда: go test ./internal/xray -race -count=1 -run TestOrphansKilled -v
+Вывод с мутантом:
+  === RUN   TestOrphansKilled
+      manager_test.go: process not a group leader: pgix=<test-pgid> pid=<xray-pid> err=<nil>
+  --- FAIL: TestOrphansKilled
+rc != 0 -> мутант убит: без Setpgid kill(-pgid) не попадает в группу xray,
+  остаётся сирота/ребёнок, порт остаётся занятым — тест «нет сирот» падает.
+Откат: Setpgid: true восстановлен, тест зелёный.
+
+Мутант 2 — убрать Wait (cmd.Wait не вызывается в Stop):
+  исход:  p.waitErr = cmd.Wait()   (в горутине Stop)
+  мутант: строка удалена (только p.waited = true)
+Команда: go test ./internal/xray -race -count=1 -run TestNoZombieAfterStop -v
+Вывод с мутантом:
+  === RUN   TestNoZombieAfterStop
+      manager_test.go:101: process <pid> is still a zombie after Stop
+  --- FAIL: TestNoZombieAfterStop
+rc != 0 -> мутант убит: без Wait процесс не разжат, остаётся зомби —
+  тест на завершение падает.
+Откат: Wait восстановлен, тест зелёный.
+
+После отката обоих мутантов:
+$ go test ./internal/xray -race -count=1 -coverprofile=coverage.out
+ok  	github.com/OTumanov/ocvpn/internal/xray	2.7x	coverage: 100.0% of statements
+rc=0 -> вызвазовление после отката подтверждено.
+
+Примечание: отказ от полного свипа мутаторов по правилу гейта (один точечный
+мутант на критическое поведение: Setpgid — про gruppo/сироты, Wait — зомби).
