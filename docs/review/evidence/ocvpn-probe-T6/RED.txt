@@ -1,0 +1,16 @@
+Контекст: пакеты internal/report и internal/quarantine уже существовали в рабочем дереве
+с реализацией, соответствующей спецификации T6 (Write атомарно 0600, детерминированный
+порядок; ExitCode 0/3/1; Load TSV 5 полей, пропуск #/пустых/битых с warning, игнор exp в прошлом;
+IsBlocked по host:port и непустому exitIP). Существующие тесты проходили.
+
+Пробел до гейта: покрытие report было 45.5% (не хватало веток сортировки и error-paths),
+quarantine 97.6% (не покрыт scanner.Err/open-error). Это было закрыто добавлением
+табличных/целевых тестов (без изменения поведения).
+
+RED-демонстрация по смыслу задачи — мутации (должны падать на текущих тестах):
+1) quarantine: `if !exp.After(now) && false { continue }` (игнорировать exp) -> FAIL
+   (TestLoadSkipsCommentsAndBlanks / TestLoadPastExpIgnored / TestLoadZeroExp).
+2) report: `default: return 1 // вместо 3` -> FAIL
+   (TestExitCode/один_валидный_из_пяти_->_3, TestExitCode/n-1_валидных_->_3).
+
+См. mutation.txt для полных логов и RC=1.

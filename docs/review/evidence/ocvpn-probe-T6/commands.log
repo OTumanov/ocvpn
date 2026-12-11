@@ -1,0 +1,9 @@
+$ gofmt -l internal/report internal/quarantine
+(empty)
+$ go vet ./internal/report ./internal/quarantine
+(exit 0)
+$ go test ./internal/report ./internal/quarantine -race -count=1
+ok  	github.com/OTumanov/ocvpn/internal/report	...
+ok  	github.com/OTumanov/ocvpn/internal/quarantine	...
+$ go test ./internal/report ./internal/quarantine -coverprofile=/tmp/ocvpn-t6.cover -count=1
+$ go tool cover -func=/tmp/ocvpn-t6.cover

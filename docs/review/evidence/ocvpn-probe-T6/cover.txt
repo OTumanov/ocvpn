@@ -1,0 +1,8 @@
+ok  	github.com/OTumanov/ocvpn/internal/report	0.041s	coverage: 100.0% of statements
+ok  	github.com/OTumanov/ocvpn/internal/quarantine	0.010s	coverage: 100.0% of statements
+
+github.com/OTumanov/ocvpn/internal/quarantine/quarantine.go:38:	Load		100.0%
+github.com/OTumanov/ocvpn/internal/quarantine/quarantine.go:97:	IsBlocked	100.0%
+github.com/OTumanov/ocvpn/internal/report/report.go:57:		Write		100.0%
+github.com/OTumanov/ocvpn/internal/report/report.go:129:	ExitCode	100.0%
+total:								(statements)	100.0%

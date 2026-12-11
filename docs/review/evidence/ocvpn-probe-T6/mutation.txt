@@ -1,0 +1,24 @@
+== Mutant 1: quarantine Load ignores exp (if !exp.After(now) && false) ==
+Expected: FAIL (past-exp entries must be ignored)
+--- FAIL: TestLoadSkipsCommentsAndBlanks (0.00s)
+    quarantine_test.go:53: want 0 entries (blank/comment/past-exp skipped), got 1: [{Host:host2.com Port:80 ExitIP: Exp:1969-12-31 19:00:05 -0500 EST Reason:причина без ip и с пустым exp?}]
+--- FAIL: TestLoadPastExpIgnored (0.00s)
+    quarantine_test.go:100: past-exp entry must be ignored, got 2: [{Host:old.com Port:443 ExitIP:1.1.1.1 Exp:1969-12-31 19:00:01 -0500 EST Reason:really old} {Host:fresh.com Port:8443 ExitIP:2.2.2.2 Exp:2026-12-11 18:55:22 -0500 EST Reason:ok}]
+--- FAIL: TestLoadZeroExp (0.00s)
+    quarantine_test.go:196: want 0 (exp=0 is past), got [{Host:h.com Port:443 ExitIP:1.1.1.1 Exp:1969-12-31 19:00:00 -0500 EST Reason:old}]
+FAIL
+FAIL	github.com/OTumanov/ocvpn/internal/quarantine	0.009s
+FAIL
+RC=1
+
+== Mutant 2: report ExitCode returns 1 instead of 3 for partial success ==
+Expected: FAIL (ExitCode(1,5)==3, ExitCode(4,5)==3)
+--- FAIL: TestExitCode (0.00s)
+    --- FAIL: TestExitCode/один_валидный_из_пяти_->_3 (0.00s)
+        report_test.go:249: ExitCode(1,5)=1, want 3
+    --- FAIL: TestExitCode/n-1_валидных_->_3 (0.00s)
+        report_test.go:249: ExitCode(4,5)=1, want 3
+FAIL
+FAIL	github.com/OTumanov/ocvpn/internal/report	0.005s
+FAIL
+RC=1
