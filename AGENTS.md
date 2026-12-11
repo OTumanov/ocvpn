@@ -1,4 +1,4 @@
-# AGENTS.md — как агенту установить и обслуживать ocvpn (v1.7.1)
+# AGENTS.md — как агенту установить и обслуживать ocvpn (v1.7.2)
 
 Этот репозиторий — **ocvpn**: прозрачный VPN, который заворачивает через туннель
 ТОЛЬКО трафик к эндпоинтам opencode и провайдеров моделей (opencode.ai,
@@ -30,17 +30,17 @@ command -v curl python3
 ### Linux (Debian/Ubuntu, systemd) — из GitHub Release (рекомендуется)
 
 ```sh
-gh release download v1.7.1 -R OTumanov/ocvpn --pattern 'ocvpn-*.deb'
-sudo dpkg -i ocvpn-1.7.1-all.deb
+gh release download v1.7.2 -R OTumanov/ocvpn --pattern 'ocvpn-*.deb'
+sudo dpkg -i ocvpn-1.7.2-all.deb
 sudo systemctl enable --now ocvpn
 ```
 
 Или прямой URL:
 
 ```sh
-curl -L -o ocvpn-1.7.1-all.deb \
-  https://github.com/OTumanov/ocvpn/releases/download/v1.7.1/ocvpn-1.7.1-all.deb
-sudo dpkg -i ocvpn-1.7.1-all.deb
+curl -L -o ocvpn-1.7.2-all.deb \
+  https://github.com/OTumanov/ocvpn/releases/download/v1.7.2/ocvpn-1.7.2-all.deb
+sudo dpkg -i ocvpn-1.7.2-all.deb
 sudo systemctl enable --now ocvpn
 ```
 
@@ -96,7 +96,7 @@ SOCKS/ноды.
 
 ```sh
 sudo systemctl enable --now ocvpn
-ocvpn --version                 # ocvpn 1.7.1
+ocvpn --version                 # ocvpn 1.7.2
 ocvpn --status                  # ключ balanced-N, порты, маршруты, вотчдог
 ocvpn --hosts                   # домены через VPN
 ```
@@ -169,7 +169,7 @@ ocvpn --cleanup            # снять маршруты/hosts
 ```sh
 bash ocvpn-tests.sh          # функциональные (моки)
 bash tests/coverage.sh       # покрытие + гейт 95%
-bash packaging/debian/build.sh 1.7.1
+bash packaging/debian/build.sh 1.7.2
 ```
 
 Для покрытия нужен bash ≥ 4.1.

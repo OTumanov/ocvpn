@@ -38,7 +38,7 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.7.1"
+OCVPN_VERSION="1.7.2"
 # Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
@@ -3356,15 +3356,18 @@ do_status() {
     fi
     echo "карантин: $(quarantine_count) записей"
     echo "страны-исключения: ${BLOCKED_COUNTRIES:-нет}"
-    # пул балансера (если balanced активен)
-    if [[ "${OCVPN_BALANCED_ACTIVE:-0}" == "1" && -r "$TMPDIR/balanced/nodes.json" ]]; then
-        echo "пул: $(python3 -c "import json;print(len(json.load(open('$TMPDIR/balanced/nodes.json'))))" 2>/dev/null || echo 0) нод"
+    # Пул балансера: в отдельном --status TMPDIR свой, поэтому ищем живой
+    # nodes.json запущенного демона (самый свежий под TMPDIR_BASE).
+    local pool_file="${TMPDIR:-}/balanced/nodes.json"
+    [[ -r "$pool_file" ]] || pool_file="$(ls -1t "${TMPDIR_BASE:-/tmp/opencode-vpn}"/*/balanced/nodes.json 2>/dev/null | head -1)"
+    if [[ -r "$pool_file" ]]; then
+        echo "пул: $(python3 -c "import json;print(len(json.load(open('$pool_file'))))" 2>/dev/null || echo 0) нод"
     else
         echo "пул: 0 нод"
     fi
-    # остатки probe-процессов xray
+    # остатки probe-процессов xray (только probe_*, не основной xray демона)
     local probe_n=0
-    probe_n="$( { pgrep -u "$(id -u)" -f "xray run -c /tmp/opencode-vpn" 2>/dev/null || true; } | grep -c . )" || true
+    probe_n="$( { pgrep -u "$(id -u)" -f "xray run -c ${TMPDIR_BASE:-/tmp/opencode-vpn}/.*/probe_" 2>/dev/null || true; } | grep -c . )" || true
     echo "probe-xray: $probe_n"
     local watch_n=0
     watch_n="$( { pgrep -u "$(id -u)" -f 'ocvpn --watch' 2>/dev/null || true; } | grep -c . )" || true

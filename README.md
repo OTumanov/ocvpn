@@ -3,15 +3,20 @@
 Прозрачная маршрутизация эндпоинтов [opencode](https://opencode.ai) и провайдеров
 моделей через VLESS-VPN. Весь остальной трафик хоста не затрагивается.
 
-**Текущая версия: v1.7.1 — сбалансированный демон.**
+**Текущая версия: v1.7.2 — сбалансированный демон.**
 
-## Что нового в v1.7.1
+## Что нового в v1.7.2
+
+- **`--status` показывает реальный пул** запущенного демона (самый свежий
+  `nodes.json`), а основной xray больше не считается «probe-xray».
+
+## Что нового в v1.7.2
 
 - **Второй публичный источник по умолчанию:** добавлен
   `vless-splate-configs-country` к существующему fallback-источнику;
   оба используются, если своя подписка не задана.
 
-## Что нового в v1.7.1
+## Что нового в v1.7.2
 
 - **Секреты в логах.** Лог `0600`, ссылки подписок маскируются (`схема://хост/…`);
   токен подписки больше не попадает в `ps aux` при `sudo` (передаётся через
@@ -131,20 +136,20 @@ ocvpn --rm-host example.com    # убрать домен
 
 ```bash
 # вариант 1: gh CLI
-gh release download v1.7.1 -R OTumanov/ocvpn --pattern 'ocvpn-*.deb'
-sudo dpkg -i ocvpn-1.7.1-all.deb
+gh release download v1.7.2 -R OTumanov/ocvpn --pattern 'ocvpn-*.deb'
+sudo dpkg -i ocvpn-1.7.2-all.deb
 
 # вариант 2: прямой URL
-curl -L -o ocvpn-1.7.1-all.deb \
-  https://github.com/OTumanov/ocvpn/releases/download/v1.7.1/ocvpn-1.7.1-all.deb
-sudo dpkg -i ocvpn-1.7.1-all.deb
+curl -L -o ocvpn-1.7.2-all.deb \
+  https://github.com/OTumanov/ocvpn/releases/download/v1.7.2/ocvpn-1.7.2-all.deb
+sudo dpkg -i ocvpn-1.7.2-all.deb
 
 sudo systemctl enable --now ocvpn     # запустить демон
 ```
 
-Релиз: <https://github.com/OTumanov/ocvpn/releases/tag/v1.7.1> (ассеты
-`ocvpn-1.7.1-all.deb` и `SHA256SUMS`). Копия деба также лежит в репозитории:
-`release/ocvpn-1.7.1-all.deb`.
+Релиз: <https://github.com/OTumanov/ocvpn/releases/tag/v1.7.2> (ассеты
+`ocvpn-1.7.2-all.deb` и `SHA256SUMS`). Копия деба также лежит в репозитории:
+`release/ocvpn-1.7.2-all.deb`.
 
 `postinst` включает сервис, ставит команду `/ocvpn` в opencode и предлагает
 установить opencode, если его нет.
@@ -179,7 +184,7 @@ https://github.com/OTumanov/ocvpn/blob/main/AGENTS.md
 ```bash
 sudo systemctl enable --now ocvpn
 ocvpn --status                         # ключ, порты, маршруты, вотчдог
-ocvpn --version                        # ocvpn 1.7.1
+ocvpn --version                        # ocvpn 1.7.2
 ```
 
 Проверить, что трафик реально идёт через VPN:
@@ -382,7 +387,7 @@ OCVPN_COV_LIST=1 bash tests/coverage.sh   # список непокрытых с
 ## Сборка пакетов
 
 ```bash
-bash packaging/debian/build.sh 1.7.1   # dist/ocvpn-1.7.1-all.deb
+bash packaging/debian/build.sh 1.7.2   # dist/ocvpn-1.7.2-all.deb
 bash packaging/macos/build-pkg.sh      # .pkg (только на Mac)
 ```
 
