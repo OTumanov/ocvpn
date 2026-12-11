@@ -1,0 +1,27 @@
+T1 GREEN — после правок (ветка feat/ocvpn-probe).
+
+$ go build ./...
+BUILD rc=0
+
+$ gofmt -l .
+(пусто)
+
+$ go vet ./...
+VET rc=0
+
+$ go test ./internal/config/... ./cmd/... -race -count=1 -coverprofile=coverage.out
+ok  	github.com/OTumanov/ocvpn/internal/config	1.025s	coverage: 100.0% of statements
+ok  	github.com/OTumanov/ocvpn/cmd/ocvpn-probe	1.015s	coverage: 100.0% of statements
+TEST rc=0
+
+$ go tool cover -func=coverage.out   (см. cover.txt) -> total: 100.0% (statements), internal/config 100.0%.
+
+Поведение бинаря (собран ./cmd/ocvpn-probe):
+$ ./ocvpn-probe --n 8; echo $?   -> 2   (rc=2 не маскируется в 1/0)
+$ ./ocvpn-probe --subs /nonexistent --out /tmp/opencode/nodes.json; echo $?   -> 2
+   stderr: ocvpn-probe: --subs /nonexistent: stat /nonexistent: no such file or directory
+
+crapper internal/config: все функции CRAP < 10 (Parse 7.0, resolveInt 7.0, parseDurationFields 5.0, остальные <= 5.0).
+dryer internal/config: дубликатов не найдено.
+
+Примечание: go.test ./... пакета internal/ports падает с race — это чужой тест T3, пакет не правился (только удалён неиспользуемый импорт для сборки модуля).

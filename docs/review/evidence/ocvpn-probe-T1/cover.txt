@@ -1,0 +1,20 @@
+$ go test ./internal/config/... ./cmd/... -race -count=1 -coverprofile=coverage.out
+ok  	github.com/OTumanov/ocvpn/internal/config	1.025s	coverage: 100.0% of statements
+ok  	github.com/OTumanov/ocvpn/cmd/ocvpn-probe	1.015s	coverage: 100.0% of statements
+rc=0
+$ go tool cover -func=coverage.out
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:14:		main			100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:18:		run			100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:57:	Parse			100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:121:	parseIntFields		100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:136:	parseDurationFields	100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:154:	validateRequired	100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:169:	resolveInt		100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:193:	resolveDuration		100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:208:	pickString		100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:219:	parseBlocked		100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:232:	defaultCachePath	100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:243:	truthy			100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:253:	checkReadable		100.0%
+total:								(statements)		100.0%
+rc=0

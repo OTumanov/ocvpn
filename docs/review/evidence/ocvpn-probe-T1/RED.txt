@@ -1,0 +1,22 @@
+T1 RED — состояние «до правки» (ветка feat/ocvpn-probe, рабочие файлы: go.mod, cmd/ocvpn-probe, internal/config).
+
+1) go build ./... не проходит — сломан чужой stub T3 (internal/ports):
+$ go build ./...
+# github.com/OTumanov/ocvpn/internal/ports
+internal/ports/allocator.go:13:2: "sync/atomic" imported and not used
+Exit code: 1
+
+2) Покрытие internal/config не 100%:
+$ go test ./internal/config/... -race -count=1 -coverprofile=coverage.out
+ok  	github.com/OTumanov/ocvpn/internal/config	1.02s	coverage: 99.1% of statements
+$ go tool cover -func=coverage.out | grep config.go:57
+github.com/OTumanov/ocvpn/internal/config/config.go:57:	Parse	98.4%
+(не покрыта ветка startup < 0, строки 109-110)
+
+3) CRAP(parse) = 14 > 10 (цикломатическая сложность 14 при 100% покрытии — гейт crapper CRAP < 10 нарушен).
+
+4) На уровне cmd нет unit-кейса run() для --subs /nonexistent -> rc=2 (критерий называет этот вход явно; был только --n 8).
+
+5) go.sum отсутствует (модуль без внешних зависимостей, go mod tidy не создаёт файл).
+
+Тесты на уже дописанном config.go проходят (старый RED.txt из-за stub'а config.go неактуален).

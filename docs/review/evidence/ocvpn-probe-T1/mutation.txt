@@ -1,0 +1,23 @@
+T1 точка мутации — проверка --n (диапазон 3..7, внутренняя константа maxPoolSize = 7 в internal/config/config.go).
+
+Мутант: maxPoolSize 7 -> 8 (строка const-блока, комментарий MUTANT: was 7).
+Ожидание: --n 8 перестаёт быть ошибкой -> тест на верхнюю границу падает.
+
+Команда: go test ./internal/config/ -run 'TestParseErrors/n_too_high' -count=1
+Вывод с мутантом:
+--- FAIL: TestParseErrors (0.00s)
+    --- FAIL: TestParseErrors/n_too_high (0.00s)
+        config_test.go:244: Parse() error = nil, want error containing "--n" (cfg={...N:8 ...})
+FAIL
+rc=1 -> мутант убит: проверка --n работает, rc=2 на --n 8 сохранена.
+
+Примечание: unidad тест cmd/ocvpn-probe TestRunBadArgsReturn2 (--n 8 -> run()==2) не доходит до валидации n (ранее падает на отсутствии --subs), поэтому мутант ловится на уровне config; поведение бинаря ./ocvpn-probe --n 8 -> rc=2 проверяется отдельно (см. GREEN.txt).
+
+Откат: maxPoolSize = 7 (мутант удалён, код как до мутации).
+
+Команда после отката: go test ./internal/config/... ./cmd/... -race -count=1
+ok  	github.com/OTumanov/ocvpn/internal_config	... coverage: 100.0% of statements
+ok  	github.com/OTumanov/ocvpn/cmd/ocvpn-probe	... coverage: 100.0% of statements
+rc=0 -> вызвазовление после отката подтверждено.
+
+Отказ от полного свипа мутаторов по правилу гейта (один точечный мутант на критическое поведение).
