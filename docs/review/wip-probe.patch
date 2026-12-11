@@ -1,0 +1,440 @@
+diff --git a/ocvpn.sh b/ocvpn.sh
+index 0973eed..5ab9f3d 100755
+--- a/ocvpn.sh
++++ b/ocvpn.sh
+@@ -810,6 +810,11 @@ balance_pool_size() {
+ # 0 = нода живая и из разрешённой страны, 1 = мёртвая, 2 = страна в
+ # BLOCKED_COUNTRIES (RU/BY): в пул не берём, иначе балансер ловит
+ # «not available in your country». IP/страна — в NODE_GEO_IP/NODE_GEO_COUNTRY.
++# Таймауты и параллелизм probe (переопределяются env): 1 нода ≈ 5 с вместо 9–10.
++PROBE_SLEEP="${OCVPN_PROBE_SLEEP:-0.4}"
++PROBE_TIMEOUT="${OCVPN_PROBE_TIMEOUT:-4}"
++PROBE_JOBS="${OCVPN_PROBE_JOBS:-8}"
++
+ node_probe_ok() {
+     local url="$1" i="${2:-1}"
+     local sp=$((24000 + i % 900))
+@@ -821,13 +826,13 @@ node_probe_ok() {
+     SOCKS_PORT="$sp" HTTP_PORT="$hp" REDIRECT_PORT="$rp" uri_to_xray "$url" "$d" >/dev/null 2>&1 || return 1
+     SOCKS_PORT="$sp" HTTP_PORT="$hp" REDIRECT_PORT="$rp" "$XRAY_BIN" run -c "$d/config.json" >/dev/null 2>&1 &
+     local pid=$!
+-    sleep 1
++    sleep "$PROBE_SLEEP"
+     if ! kill -0 "$pid" 2>/dev/null; then
+         kill "$pid" 2>/dev/null || true
+         return 1
+     fi
+     local code geo_ip geo_cc
+-    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --proxy "socks5h://127.0.0.1:$sp" "${OCVPN_BALANCE_PROBE_URL:-https://api.opencode.ai}" 2>/dev/null || true)
++    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time "$PROBE_TIMEOUT" --proxy "socks5h://127.0.0.1:$sp" "${OCVPN_BALANCE_PROBE_URL:-https://api.opencode.ai}" 2>/dev/null || true)
+     IFS=$'\t' read -r geo_ip geo_cc <<< "$(geo_lookup "socks5h://127.0.0.1:$sp")" || true
+     kill "$pid" 2>/dev/null || true
+     wait "$pid" 2>/dev/null || true
+@@ -837,49 +842,145 @@ node_probe_ok() {
+     return 1
+ }
+ 
++# Один воркер: пробуем URL из своего slice, каждую валидную строку пишем в общий
++# results-файл под flock; как только набрали n — досрочный выход (STOP-флаг).
++probe_worker() { # worker_id slice_file stop_file results_file n
++    local wid="$1" slice="$2" stopf="$3" res="$4" n="$5"
++    local url i=0 got=0 prc
++    while IFS= read -r url; do
++        [[ -z "$url" ]] && continue
++        [[ -e "$stopf" ]] && break
++        i=$((i + 1))
++        prc=0
++        node_probe_ok "$url" "$(( wid * 1000 + i ))" || prc=$?
++        if (( prc == 0 )); then
++            {
++                flock -w 10 9 || true
++                printf '%s\n' "$url" >&9
++            } 9>>"$res"
++            got=$((got + 1))
++            (( got >= n )) && break
++        fi
++    done < "$slice"
++    return 0
++}
++
++# Прямой параллельный probe: pool_file -> res_file (валидные URL). Слайсы
++# round-robin по PROBE_JOBS; результат в один файл под flock.
++probe_pool_parallel() { # pool_file res_file n
++    local pool="$1" res="$2" n="$3" j w nlines
++    j="${PROBE_JOBS:-8}"
++    nlines="$(wc -l < "$pool" | tr -d ' ')"
++    (( j > nlines )) && j="$nlines"
++    local stopf="$res.stop" v=()
++    : > "$res"; rm -f "$stopf"
++    for (( w = 0; w < j; w++ )); do
++        awk -v w="$w" -v j="$j" 'NR % j == w' "$pool" > "$pool.slice.$w"
++        probe_worker "$w" "$pool.slice.$w" "$stopf" "$res" "$n" &
++        v+=($!)
++    done
++    for pid in "${v[@]}"; do wait "$pid" 2>/dev/null || true; done
++    rm -f "$stopf" "$pool".slice.*
++    return 0
++}
++
++# Фоновая ревалидация после тёплого старта из кэша. OCVPN_CACHE=0 внутри:
++# иначе ревалидация рекурсивно спавнит ещё один тёплый старт.
++_bb_revalidate_bg() { # subs_file out n prefix
++    local subs_file="$1" out="$2" n="$3" prefix="$4" tmpout
++    tmpout="$(mktemp "$TMPDIR/bb_reval.XXXXXX")" || return 0
++    OCVPN_BALANCE_VALIDATE=1 OCVPN_CACHE=0 build_balanced_nodes "$subs_file" "$tmpout" "$n" "$prefix" >/dev/null 2>&1 || true
++    if [[ -s "$tmpout" ]]; then
++        python3 - "$tmpout" "$out" <<'BGPOOL'
++import json, sys
++rows = json.load(open(sys.argv[1], encoding="utf-8"))
++if isinstance(rows, list) and rows:
++    json.dump(rows, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
++BGPOOL
++    fi
++    rm -f "$tmpout"
++}
++
+ build_balanced_nodes() {
+-    local subs_file="$1" out="$2" n="${3:-}"
++    local subs_file="$1" out="$2" n="${3:-}" prefix="${4:-node-}"
+     [[ -r "$subs_file" ]] || { err "balanced: нет файла подписок $subs_file"; return 1; }
+     [[ -n "$n" ]] || n="$(balance_pool_size)"
+     [[ "$n" =~ ^[0-9]+$ ]] || n="$(balance_pool_size)"
+-    local work="$TMPDIR/balance_nodes"
++    local work="$TMPDIR/balance_nodes.$$"
+     rm -rf "$work"; mkdir -p "$work" || return 1
++    # Тёплый старт: свежий кэш (< OCVPN_CACHE_TTL, OCVPN_CACHE!=0) → пул из
++    # кэша сразу, ревалидация полным probe уходит в фон.
++    if [[ "${OCVPN_BALANCE_VALIDATE:-0}" == "1" ]] \
++        && cache_nodes "$(cache_file)" "$work/.warm-nodes.json" "$n" \
++        && python3 - "$work/.warm-nodes.json" "$out" <<'WARMP'
++import json, sys
++rows = json.load(open(sys.argv[1], encoding="utf-8"))
++if not (isinstance(rows, list) and rows):
++    sys.exit(1)
++json.dump(rows, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
++WARMP
++    then
++        log "balanced: кэш свежий ($(cache_age "$(cache_file)") c) — пул из кэша, ревалидация в фоне"
++        _bb_revalidate_bg "$subs_file" "$out" "$n" "$prefix" &
++        return 0
++    fi
+     local seen="$work/seen"; : > "$seen"
+     local nd="$work/nodes.ndjson"; : > "$nd"
+     local validate="${OCVPN_BALANCE_VALIDATE:-0}"
+-    local got=0 url hp host port d attempts=0 maxattempts prefix="${4:-node-}" prc=0
+-    maxattempts=$((n * 5))
++    local got=0 url hp host port d prc=0
++    # maxattempts: probe быстрый, но гео-карантины съедают кандидатов —
++    # не меньше 10 (критично для n<5).
++    local maxattempts=$((n * 2))
++    (( maxattempts < 10 )) && maxattempts=10
+     local pool="$work/pool.txt"
+     if [[ "$validate" == "1" ]]; then
+         candidate_pool "$subs_file" | shuffle > "$pool"
+     else
+         candidate_pool "$subs_file" > "$pool"
+     fi
+-    while IFS= read -r url; do
+-        [[ -z "$url" ]] && continue
+-        if (( got >= n )); then break; fi
+-        hp="$(url_host_port "$url" 2>/dev/null)" || continue
+-        host="${hp% *}"; port="${hp##* }"
+-        [[ -n "$host" && -n "$port" ]] || continue
+-        if grep -qxF "$host $port" "$seen" 2>/dev/null; then continue; fi
+-        printf '%s %s\n' "$host" "$port" >> "$seen"
+-        if quarantine_blocked "$host" "$port" "" 2>/dev/null; then continue; fi
+-        if [[ "$validate" == "1" ]]; then
+-            attempts=$((attempts + 1))
+-            if (( attempts > maxattempts )); then break; fi
+-            prc=0
+-            node_probe_ok "$url" "$((got + 1))" || prc=$?
+-            if (( prc == 2 )); then
+-                warn "  ${host}:${port}: страна ${NODE_GEO_COUNTRY:-?} заблокирована — карантин ${GEO_QUARANTINE_HOURS} ч"
+-                quarantine_add "$host" "$port" "${NODE_GEO_IP:-}" \
+-                    "geo-block: страна ${NODE_GEO_COUNTRY:-?}" "$GEO_QUARANTINE_HOURS"
+-                continue
+-            fi
+-            (( prc == 0 )) || continue
+-        fi
+-        d="$work/node_$((got + 1))"; mkdir -p "$d"
+-        uri_to_xray "$url" "$d" >/dev/null 2>&1 || continue
+-        python3 - "$d/config.json" "$((got + 1))" "$prefix" >> "$nd" <<'POOLOB' || continue
++    # Валидация: один проход — параллельные probe (PROBE_JOBS), результаты
++    # в общий файл под flock.
++    local vres="$work/valid.ndjson"
++    if [[ "$validate" == "1" ]]; then
++        local vpool="$work/vpool.txt" vurl vhost vport vtries=0
++        local vseen="$work/vseen"; : > "$vseen"
++        while IFS= read -r vurl; do
++            (( vtries >= maxattempts )) && break
++            [[ -z "$vurl" ]] && continue
++            hp="$(url_host_port "$vurl" 2>/dev/null)" || continue
++            vhost="${hp% *}"; vport="${hp##* }"
++            [[ -n "$vhost" && -n "$vport" ]] || continue
++            if grep -qxF "$vhost $vport" "$vseen" 2>/dev/null; then continue; fi
++            printf '%s %s\n' "$vhost $vport" >> "$vseen"
++            if quarantine_blocked "$vhost" "$vport" "" 2>/dev/null; then continue; fi
++            vtries=$((vtries + 1))
++            printf '%s\n' "$vurl" >> "$vpool"
++        done < "$pool"
++        probe_pool_parallel "$vpool" "$vres" "$n"
++        [[ -s "$vres" ]] || {
++            err "balanced: нет валидных нод в подписке"
++            rm -rf "$work"
++            return 1
++        }
++        # Кэш: uri → host/port/ts для принятых.
++        local cache="$work/cache.ndjson"; : > "$cache"
++        while IFS= read -r vurl; do
++            [[ -z "$vurl" ]] && continue
++            hp="$(url_host_port "$vurl" 2>/dev/null)" || continue
++            vhost="${hp% *}"; vport="${hp##* }"
++            [[ -n "$vhost" && -n "$vport" ]] || continue
++            printf '{"uri":"%s","host":"%s","port":%s,"ts":%s}\n' \
++                "${vurl//\"/}" "$vhost" "$vport" "$(date +%s)" >> "$cache"
++        done < "$vres"
++        mkdir -p "$TMPDIR"
++        cp -f "$cache" "$(cache_file)" 2>/dev/null || true
++        # Сборка нод в порядке валидации.
++        while IFS= read -r vurl; do
++            [[ -z "$vurl" ]] && continue
++            (( got >= n )) && break
++            d="$work/node_$((got + 1))"; mkdir -p "$d"
++            uri_to_xray "$vurl" "$d" >/dev/null 2>&1 || continue
++            python3 - "$d/config.json" "$((got + 1))" "$prefix" >> "$nd" <<'POOLOB' || continue
+ import json
+ import sys
+ 
+@@ -887,10 +988,34 @@ ob = json.load(open(sys.argv[1], encoding="utf-8"))["outbounds"][0]
+ ob["tag"] = sys.argv[3] + sys.argv[2]
+ print(json.dumps(ob))
+ POOLOB
+-        got=$((got + 1))
+-    done < "$pool"
++            got=$((got + 1))
++        done < "$vres"
++    else
++        while IFS= read -r url; do
++            [[ -z "$url" ]] && continue
++            if (( got >= n )); then break; fi
++            hp="$(url_host_port "$url" 2>/dev/null)" || continue
++            host="${hp% *}"; port="${hp##* }"
++            [[ -n "$host" && -n "$port" ]] || continue
++            if grep -qxF "$host $port" "$seen" 2>/dev/null; then continue; fi
++            printf '%s %s\n' "$host $port" >> "$seen"
++            if quarantine_blocked "$host" "$port" "" 2>/dev/null; then continue; fi
++            d="$work/node_$((got + 1))"; mkdir -p "$d"
++            uri_to_xray "$url" "$d" >/dev/null 2>&1 || continue
++            python3 - "$d/config.json" "$((got + 1))" "$prefix" >> "$nd" <<'POOLOB' || continue
++import json
++import sys
++
++ob = json.load(open(sys.argv[1], encoding="utf-8"))["outbounds"][0]
++ob["tag"] = sys.argv[3] + sys.argv[2]
++print(json.dumps(ob))
++POOLOB
++            got=$((got + 1))
++        done < "$pool"
++    fi
+     if (( got == 0 )); then
+         err "balanced: нет валидных нод в подписке"
++        rm -rf "$work"
+         return 1
+     fi
+     python3 - "$nd" "$out" <<'POOLARR'
+@@ -901,6 +1026,7 @@ rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line
+ json.dump(rows, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
+ POOLARR
+     log "balanced: собрано нод: $got"
++    rm -rf "$work"
+     return 0
+ }
+ 
+@@ -1536,6 +1662,72 @@ print(str(d.get('add',''))+' '+str(d.get('port','')))" 2>/dev/null) || return 1
+     printf '%s %s' "${hostport%:*}" "${hostport##*:}"
+ }
+ 
++# Кэш валидированных нод (uri/host/port/ts). Тёплый старт < OCVPN_CACHE_TTL:
++# балансер поднимается сразу из кэша, ревалидация уходит в фон (OCVPN_PROBE_JOBS
++# параллельных проб; общий файл результатов под flock).
++cache_ttl() {
++    local t="${OCVPN_CACHE_TTL:-1800}"
++    if [[ "$t" =~ ^[0-9]+$ ]]; then
++        t=$((10#$t))
++    else
++        t=1800
++    fi
++    if [[ "${OCVPN_CACHE:-1}" == "0" ]]; then t=0; fi
++    printf '%s' "$t"
++}
++
++cache_file() { printf '%s' "${TMPDIR:-/tmp}/balance_cache.ndjson"; }
++
++cache_age() { # файл → секунд с mtime (0 если нет)
++    local f="$1" now m
++    [[ -r "$f" ]] || { printf '0'; return 0; }
++    now=$(date +%s)
++    m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || printf '0')
++    (( m > now )) && m="$now"
++    printf '%s' "$((now - m))"
++}
++
++cache_read_into() { # file out_n n → количество нод (json-ob в out_n, ≤n)
++    python3 - "$1" "$2" "${3:-5}" <<'CACHELOAD'
++import json, sys
++cache, out, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
++rows = []
++try:
++    for line in open(cache, encoding="utf-8"):
++        if line.strip():
++            try:
++                rows.append(json.loads(line))
++            except Exception:
++                pass
++except OSError:
++    pass
++seen, kept = set(), []
++for r in rows:
++    if not isinstance(r, dict):
++        continue
++    key = (r.get("host"), str(r.get("port")))
++    if key in seen or None in key:
++        continue
++    seen.add(key)
++    kept.append(r)
++kept = kept[:n]
++if kept:
++    json.dump(kept, open(out, "w", encoding="utf-8"), ensure_ascii=False)
++print(len(kept))
++CACHELOAD
++}
++
++# Тёплый старт: кэш свежий (< ttl) и кэш не выключен — достать ноды из него.
++cache_nodes() { # cache_file out_n n → 0 если хватило нод
++    local f="$1" out="$2" n="${3:-5}" cnt
++    [[ "${OCVPN_CACHE:-1}" != "0" ]] || return 1
++    (( $(cache_age "$f") < $(cache_ttl) )) || return 1
++    cnt=$(cache_read_into "$f" "$out" "$n") || return 1
++    [[ -n "$cnt" ]] || return 1
++    (( cnt >= n )) || return 1
++    return 0
++}
++
+ # Пул непробованных поддерживаемых ключей (исключая строки из tried_file).
+ candidate_pool() {
+     local subs_file="$1" tried_file="${2:-}" u
+@@ -2921,6 +3113,19 @@ do_watch() {
+         else
+             log "Вотчдог: пойман IP-лимит: $(printf '%s' "$line" | cut -c1-150)"
+         fi
++        # 451 (гео-блок NVIDIA): немедленный rotate, причина geo451.
++        if printf '%s' "$line" | grep -q '451'; then
++            warn "WARN: 451 from $line"
++            if bash "$0" --rotate "451 geo-block"; then
++                echo "$(date +%s)" > "$LAST_ROTATE_FILE"
++                if [[ "$ch" == "$hour" ]]; then
++                    echo "$hour $((cc+1))" > "$ROTATE_HOUR_FILE"
++                else
++                    echo "$hour 1" > "$ROTATE_HOUR_FILE"
++                fi
++            fi
++            continue
++        fi
+         if bash "$0" --rotate "$line"; then
+             echo "$(date +%s)" > "$LAST_ROTATE_FILE"
+             if [[ "$ch" == "$hour" ]]; then
+diff --git a/tests/cov-keys.sh b/tests/cov-keys.sh
+index 94eba93..7c642ac 100644
+--- a/tests/cov-keys.sh
++++ b/tests/cov-keys.sh
+@@ -435,6 +435,16 @@ check_true "do_watch вызвал --rotate" grep -q -- '--rotate' "$WORK/watch_b
+ check_true "do_watch LAST_ROTATE записан" test -s "$LAST_ROTATE_FILE"
+ check "do_watch счётчик часа = 1" "1" "$(awk '{print $2}' "$ROTATE_HOUR_FILE")"
+ 
++# 451 (гео-блок) -> немедленный rotate с причиной geo451, WARN-строка
++rm -f "$WATCH_PIDFILE" "$LAST_ROTATE_FILE" "$ROTATE_HOUR_FILE"
++printf 'AI_APICallError: HTTP 451 from https://integrate.api.nvidia.com/v1/models\n' > "$WORK/w_451"
++: > "$WORK/watch_bash.log"
++rc="$(run_watch "$WORK/w_451")"
++check "do_watch 451 rotate rc" "0" "$rc"
++check_true "do_watch 451 вызвал --rotate" grep -q -- '--rotate' "$WORK/watch_bash.log"
++check_true "do_watch 451 причина geo451" grep -q -- '451 geo-block' "$WORK/watch_bash.log"
++check_true "do_watch 451 WARN-лог" bash -c "grep -q 'WARN: 451 from' '$WORK/watch.out'"
++
+ # cooldown
+ rm -f "$WATCH_PIDFILE" "$ROTATE_HOUR_FILE"
+ printf '%s' "$(date +%s)" > "$LAST_ROTATE_FILE"
+diff --git a/tests/cov-pool.sh b/tests/cov-pool.sh
+index 2136c43..4d24d50 100644
+--- a/tests/cov-pool.sh
++++ b/tests/cov-pool.sh
+@@ -29,10 +29,10 @@ d2="$(mk)"; head -n 2 "$d/subs.txt" > "$d2/subs.txt"
+ build_balanced_nodes "$d2/subs.txt" "$d2/nodes.json" 7 >/dev/null 2>&1
+ check "pool: меньше кандидатов -> все" "2" "$(jget "$d2/nodes.json" "len(d)")"
+ 
+-# дедуп host:port: дубликат h1 не должен дать 2 ноды
++# дедуп host:port: дубликат h1 не должен дать 2 ноды (6 уникальных, n=7)
+ d3="$(mk)"; seed "$d3/subs.txt"; { cat "$d3/subs.txt"; head -n 1 "$d3/subs.txt"; } > "$d3/dup.txt"
+ build_balanced_nodes "$d3/dup.txt" "$d3/nodes.json" 7 >/dev/null 2>&1
+-check "pool: дедуп host:port" "5" "$(jget "$d3/nodes.json" "len(d)")"
++check "pool: дедуп host:port" "6" "$(jget "$d3/nodes.json" "len(d)")"
+ 
+ # пусто -> rc 1
+ d4="$(mk)"; : > "$d4/subs.txt"
+@@ -102,4 +102,56 @@ fetch_subs_url() {
+ merge_dynamic_subs
+ check "merge: дедуп+добавление" "3" "$(sort -u "$SUBS_FILE" | grep -cE "$SUPPORTED_RE")"
+ 
++# === ускорение отбора: параллельные probe + кэш ===
++
++# probe_pool_parallel: из 20 кандидатов собирает n=3 параллельно (результат
++# >= n; воркеры могут дописать валидные до флага STOP — это норм)
++pp="$(mktemp -d "$WORK/pp.XXXXXX")"
++node_probe_ok() { [[ "$1" == *h1* || "$1" == *h3* || "$1" == *h5* || "$1" == *h7* || "$1" == *h9* ]]; }
++seq 1 20 | awk '{printf "vless://u%s@h%s.example:443?security=tls&sni=h%s&type=tcp#n%s\n",$1,$1,$1,$1}' > "$pp/pool.txt"
++probe_pool_parallel "$pp/pool.txt" "$pp/res.txt" 3
++pcnt="$(wc -l < "$pp/res.txt" | tr -d ' ')"
++check "parallel: валидных >= n" "1" "$([[ ${pcnt:-0} -ge 3 ]] && echo 1 || echo 0)"
++
++# probe_worker: досрочный стоп по stop-файлу (n=1, 10 кандидатов)
++pw="$(mktemp -d "$WORK/pw.XXXXXX")"
++node_probe_ok() { [[ "$1" == *u1* ]]; }
++seq 1 10 | awk '{printf "vless://u%s@h.example:443#x\n",$1}' > "$pw/slice.txt"
++: > "$pw/stop"
++probe_worker 0 "$pw/slice.txt" "$pw/stop" "$pw/res.txt" 1
++check "parallel: stop-флаг останавливает воркер" "0" "$?"
++
++# maxattempts = max(n*2, 10): 20 мёртвых кандидатов, n=3 → сборка rc1
++ma="$(mktemp -d "$WORK/ma.XXXXXX")"
++TMPDIR="$ma"; mkdir -p "$TMPDIR"
++quarantine_blocked() { return 1; }
++node_probe_ok() { return 1; }
++seq 1 20 | awk '{printf "vless://m%s@mh%s.example:443?security=tls&sni=mh&type=tcp#m%s\n",$1,$1,$1}' > "$ma/subs.txt"
++OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$ma/subs.txt" "$ma/nodes.json" 3 >/dev/null 2>&1
++check "parallel: все мертвые -> rc1" "1" "$?"
++
++# кэш: TTL и выключатель
++OCVPN_CACHE=0 check "cache: OCVPN_CACHE=0 -> ttl 0" "0" "$(cache_ttl)"
++check "cache: ttl default 1800" "1800" "$(OCVPN_CACHE_TTL= cache_ttl)"
++check "cache: ttl override" "42" "$(OCVPN_CACHE_TTL=42 cache_ttl)"
++check "cache: ttl мусор -> 1800" "1800" "$(OCVPN_CACHE_TTL=abc cache_ttl)"
++
++# cache_nodes: свежий кэш -> 0 и n нод; просроченный -> 1
++ct="$(mktemp -d "$WORK/ct.XXXXXX")"
++printf '{"uri":"vless://x@h1.example:443","host":"h1.example","port":443,"ts":%s}\n' "$(date +%s)" > "$ct/cache.ndjson"
++printf '{"uri":"vless://x@h2.example:443","host":"h2.example","port":443,"ts":%s}\n' "$(date +%s)" >> "$ct/cache.ndjson"
++cache_nodes "$ct/cache.ndjson" "$ct/out.json" 2; check "cache: свежий -> 0" "0" "$?"
++check "cache: нод из кэша" "2" "$(jget "$ct/out.json" "len(d)")"
++touch -d '4000 seconds ago' "$ct/cache.ndjson" 2>/dev/null || touch -t 202001010000 "$ct/cache.ndjson"
++cache_nodes "$ct/cache.ndjson" "$ct/out2.json" 2; check "cache: просроченный -> 1" "1" "$?"
++
++# warm-старт build_balanced_nodes: свежий кэш -> сразу ноды, без полного probe
++wc_="$(mktemp -d "$WORK/wc.XXXXXX")"
++TMPDIR="$wc_"; mkdir -p "$TMPDIR"
++node_probe_ok() { return 1; }   # полный probe ничего не даст
++printf '{"uri":"vless://w1@hw.example:443?t\\u0026y#w","host":"hw.example","port":443,"ts":%s}\n' "$(date +%s)" > "$(cache_file)"
++printf '{"uri":"vless://w2@hw2.example:443#w","host":"hw2.example","port":443,"ts":%s}\n' "$(date +%s)" >> "$(cache_file)"
++OCVPN_BALANCE_VALIDATE=1 build_balanced_nodes "$wc_/s.txt" "$wc_/nodes.json" 2 >/dev/null 2>&1
++check "warm: кэш -> сразу ноды" "2" "$(jget "$wc_/nodes.json" "len(d)")"
++
+ finish
