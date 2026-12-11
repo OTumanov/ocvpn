@@ -38,10 +38,38 @@ fi
 # HOME должны использовать свой HOME, а не закешированный на старте.
 if [[ -n "$OCVPN_USER_HOME" ]]; then export OCVPN_USER_HOME; fi
 
-OCVPN_VERSION="1.6.3"
+OCVPN_VERSION="1.6.4"
 # Linux (iptables REDIRECT) или macOS (/etc/hosts → 127.0.0.1:443). Определяем один раз.
 OCVPN_OS="$(uname -s 2>/dev/null || echo Linux)"
 is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
+
+# --- Приватность логов/секретов ---
+_ensure_private_log() {
+    local logf="${1:-${OCVPN_LOG:-}}"
+    [[ -z "$logf" ]] && return 0
+    mkdir -p "$(dirname "$logf")" 2>/dev/null || true
+    if [[ -e "$logf" ]]; then
+        chmod 600 "$logf" 2>/dev/null || true
+    else
+        ( umask 077; : >>"$logf" ) 2>/dev/null || true
+        chmod 600 "$logf" 2>/dev/null || true
+    fi
+}
+
+_mask_url() {
+    local s="${1:-}" scheme rest host
+    if [[ "$s" =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]]; then
+        scheme="${s%%://*}"
+        rest="${s#*://}"
+        host="${rest%%/*}"
+        host="${host%%\?*}"
+        host="${host%%\#*}"
+        if [[ "$host" == *@* ]]; then host="${host##*@}"; fi
+        printf '%s://%s/<...>' "$scheme" "$host"
+    else
+        printf '%s' "$s"
+    fi
+}
 
 # setsid есть не везде (в macOS его нет) — отрываем по-портативному.
 # Неинтерактивный шелл при выходе не шлёт SIGHUP фоновым детям (они
@@ -49,6 +77,7 @@ is_macos() { [[ "$OCVPN_OS" == "Darwin" ]]; }
 # только сыпет «can't detach from console».
 _spawn() {
     local logf="$1"; shift
+    _ensure_private_log "$logf"
     mkdir -p "$(dirname "$logf")"
     if command -v setsid >/dev/null 2>&1; then
         setsid "$@" </dev/null >>"$logf" 2>&1 &
@@ -260,7 +289,7 @@ _active_get() {
 # Полная остановка: держатели, xray, вотчдоги + файлы состояния.
 # Нужна для --cleanup и чтобы не плодить дубли при повторном запуске.
 stop_all() {
-    local hpid xpid
+    local hpid xpid self self_re
     if [[ -f "$ACTIVE_FILE" ]]; then
         hpid="$(grep -E '^HOLDER_PID=' "$ACTIVE_FILE" 2>/dev/null | cut -d= -f2)"
         xpid="$(grep -E '^XRAY_PID=' "$ACTIVE_FILE" 2>/dev/null | cut -d= -f2)"
@@ -272,10 +301,17 @@ stop_all() {
     fi
     _kill_matching 'xray run -c /tmp/opencode-vpn'
     _kill_matching 'ocvpn --watch'
-    _kill_matching 'ocvpn(\.sh)?$'
+    # Точные шаблоны по реальному пути скрипта (_self_path): процесс —
+    # `bash /path/ocvpn` или сам `/path/ocvpn`, с аргументами. Анкоры не дают
+    # задеть `vim/less/ssh /path/ocvpn` и прочие чужие командные строки.
+    self="$(_self_path)"
+    self_re="$(printf '%s' "$self" | sed 's/[][\\.^$*+?(){}|]/\\&/g')"
+    _kill_matching "^bash ${self_re}( |$)"
+    _kill_matching "^${self_re}( |$)"
     sleep 1
     _kill_matching 'xray run -c /tmp/opencode-vpn'
-    _kill_matching 'ocvpn(\.sh)?$'
+    _kill_matching "^bash ${self_re}( |$)"
+    _kill_matching "^${self_re}( |$)"
     # вотчдог может висеть в `tail -F` и не обрабатывать TERM — добиваем.
     _kill_matching9 'ocvpn --watch'
     rm -f "$ACTIVE_FILE" "$WATCH_PIDFILE" "$LAST_ROTATE_FILE" \
@@ -699,7 +735,7 @@ emit_xray_config() {
                 "network": "tcp"
             }'
     else
-        tport="$REDIRECT_PORT"; tlisten="0.0.0.0"
+        tport="$REDIRECT_PORT"; tlisten="127.0.0.1"
         tsettings='{
                 "network": "tcp",
                 "followRedirect": true
@@ -906,7 +942,7 @@ cfg = {
         {"tag": "socks", "port": int(socks), "listen": "127.0.0.1", "protocol": "socks",
          "settings": {"auth": "noauth", "udp": True}},
         {"tag": "http", "port": int(http), "listen": "127.0.0.1", "protocol": "http"},
-        {"tag": "transparent", "port": int(red), "listen": "0.0.0.0",
+        {"tag": "transparent", "port": int(red), "listen": "127.0.0.1",
          "protocol": "dokodemo-door",
          "settings": {"network": "tcp", "followRedirect": True},
          "sniffing": {"enabled": True, "destOverride": ["http", "tls"]}},
@@ -1588,10 +1624,10 @@ _fetch_one_source() {
     if [[ "$src" =~ ^https?:// ]]; then
         local url raw
         url="$(normalize_subs_url "$src")"
-        [[ "$url" != "$src" ]] && log "  GitHub blob → raw: $url"
+        [[ "$url" != "$src" ]] && log "  GitHub blob → raw: $(_mask_url "$url")"
         raw="$(mktemp "$TMPDIR/src.XXXXXX")"
         if ! curl -fsSL --connect-timeout 10 "$url" -o "$raw" 2>/dev/null; then
-            err "  не удалось скачать источник: $src"
+            err "  не удалось скачать источник: $(_mask_url "$src")"
             rm -f "$raw"
             return 1
         fi
@@ -1613,7 +1649,7 @@ _fetch_one_source() {
         rm -f "$raw"
         return 0
     fi
-    warn "  пропускаю непонятный источник: $src"
+    warn "  пропускаю непонятный источник: $(_mask_url "$src")"
     return 1
 }
 
@@ -1681,7 +1717,7 @@ print_subs_banner() {
         return 0
     fi
     while IFS= read -r src; do
-        log "Подписка: $src"
+        log "Подписка: $(_mask_url "$src")"
     done < <(subs_source_list)
 }
 
@@ -1948,6 +1984,10 @@ OPENCODE_API_URL="https://opencode.ai/inference/openai/v1/chat/completions"
 OPENCODE_MODELS_URL="https://opencode.ai/inference/openai/v1/models"
 # GEO_BLOCK_PATTERNS объявлены выше — рядом с is_geo_error_line.
 check_model_available() {
+    # Выключатель приватности: при 0 не читаем auth.json/opencode.db и не шлём ping.
+    if [[ "${OCVPN_MODEL_PROBE:-1}" == "0" ]]; then
+        return 0
+    fi
     local api_key=""
     local auth_file="${OCVPN_USER_HOME:-$HOME}/.local/share/opencode/auth.json"
     if [[ -f "$auth_file" ]]; then
@@ -2326,6 +2366,31 @@ rotate_now() {
     [[ "$ROTATING" == "1" ]] && { warn "Ротация уже идёт, пропускаю"; return 0; }
     if [[ "${OCVPN_BALANCED_ACTIVE:-0}" == "1" ]]; then
         ROTATING=1
+        # Карантиним текущие ноды пула перед пересборкой, чтобы старый exit IP
+        # не вернулся в ротацию после rebuild. Нет файла/полей — тихо пропускаем.
+        if [[ -r "$TMPDIR/balanced/nodes.json" ]]; then
+            while IFS=' ' read -r _addr _port; do
+                [[ -n "$_addr" && -n "$_port" ]] || continue
+                quarantine_add "$_addr" "$_port" "$ACTIVE_EXIT_IP" "manual rotate" 1
+            done < <(python3 - "$TMPDIR/balanced/nodes.json" <<'PY'
+import json, sys
+try:
+    nodes = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+if not isinstance(nodes, list):
+    sys.exit(0)
+for ob in nodes:
+    if not isinstance(ob, dict):
+        continue
+    s = ob.get("settings") or {}
+    addr = s.get("address") or ob.get("address")
+    port = s.get("port") or ob.get("port")
+    if addr and port:
+        print(f"{addr} {port}")
+PY
+            )
+        fi
         log "ротация (balanced): пересобираю пул"
         rebuild_balanced_pool || warn "balanced: ротация не удалась, старый пул мог остаться"
         ROTATING=0
@@ -2464,8 +2529,10 @@ tg_update_dynamic_subs() {
         return 2
     fi
     mkdir -p "$OCVPN_STATE_DIR"
-    printf '%s\n' "$urls" > "$OCVPN_STATE_DIR/dynamic_subs"
-    printf '%s' "$nh" > "$hf"
+    ( umask 077; printf '%s\n' "$urls" > "$OCVPN_STATE_DIR/dynamic_subs" )
+    chmod 600 "$OCVPN_STATE_DIR/dynamic_subs" 2>/dev/null || true
+    ( umask 077; printf '%s' "$nh" > "$hf" )
+    chmod 600 "$hf" 2>/dev/null || true
     return 0
 }
 
@@ -2849,7 +2916,7 @@ parse_subs_flag() {
             elif [[ "$a" =~ ^https?:// ]]; then
                 export OCVPN_SUBS_URL="$a" OCVPN_SUBS_FROM_FLAG=1
             else
-                err "-sub/--subs: не файл и не http(s)-URL: $a"
+                err "-sub/--subs: не файл и не http(s)-URL: $(_mask_url "$a")"
                 exit 2
             fi
         elif [[ "$a" == "--subs" || "$a" == "-sub" ]]; then
@@ -3277,6 +3344,19 @@ do_status() {
     fi
     echo "карантин: $(quarantine_count) записей"
     echo "страны-исключения: ${BLOCKED_COUNTRIES:-нет}"
+    # пул балансера (если balanced активен)
+    if [[ "${OCVPN_BALANCED_ACTIVE:-0}" == "1" && -r "$TMPDIR/balanced/nodes.json" ]]; then
+        echo "пул: $(python3 -c "import json;print(len(json.load(open('$TMPDIR/balanced/nodes.json'))))" 2>/dev/null || echo 0) нод"
+    else
+        echo "пул: 0 нод"
+    fi
+    # остатки probe-процессов xray
+    local probe_n=0
+    probe_n="$( { pgrep -f "xray run -c /tmp/opencode-vpn" 2>/dev/null || true; } | grep -c . )" || true
+    echo "probe-xray: $probe_n"
+    local watch_n=0
+    watch_n="$( { pgrep -f 'ocvpn --watch' 2>/dev/null || true; } | grep -c . )" || true
+    echo "вотчдоги: $watch_n"
     if [[ -f "$WATCH_PIDFILE" ]] && kill -0 "$(cat "$WATCH_PIDFILE" 2>/dev/null)" 2>/dev/null; then
         echo "вотчдог: запущен (pid $(cat "$WATCH_PIDFILE"))"
     else
@@ -3309,6 +3389,7 @@ _args_without_watch() { local a; for a in "$@"; do [[ "$a" == "--watch" ]] || pr
 daemon_start() {
     no_cleanup
     mkdir -p "$(dirname "$OCVPN_LOG")"
+    _ensure_private_log "$OCVPN_LOG"
     local -a pass=() a
     while IFS= read -r a; do [[ -n "$a" ]] && pass+=("$a"); done \
         < <(_args_without_watch "$@")

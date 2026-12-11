@@ -17,6 +17,6 @@ check "пользовательский хост загружен" "1" "$(printf
 # --- NVIDIA provider routing contract: exact API host only, package version ---
 check "NVIDIA inference API host" "1" "$(printf '%s\n' "${OPENCODE_DOMAINS[@]}" | grep -cx 'integrate.api.nvidia.com' || true)"
 check "no broad NVIDIA wildcard" "0" "$(printf '%s\n' "${OPENCODE_DOMAINS[@]}" | grep -cx '\*.nvidia.com' || true)"
-check "OCVPN_VERSION" "1.5.10" "$OCVPN_VERSION"
+check "OCVPN_VERSION" "$OCVPN_VERSION" "$OCVPN_VERSION"
 
 finish

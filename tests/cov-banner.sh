@@ -36,7 +36,7 @@ check "subs_source_list: системный файл" "https://sys.example/sub" 
 
 # --- баннер печатает адрес и метку ---
 out="$( HOME="$HOME_D" print_subs_banner | sed "s/$(printf '\033')\\[[0-9;]*m//g" )"
-check "banner: адрес в первой строке" "[+] Подписка: https://sys.example/sub" "$out"
+check "banner: адрес в первой строке (токен скрыт)" "[+] Подписка: https://sys.example/<...>" "$out"
 
 out="$( OCVPN_SUBS_FILE="$WORK/keys.txt" print_subs_banner )"
 check_true "banner: файл ключей" grep -q 'Подписка: файл ключей' <<<"$out"

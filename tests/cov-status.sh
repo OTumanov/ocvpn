@@ -250,6 +250,57 @@ _km_empty_real "$WORK/km_empty.log"
 check "kill_matching пустой pid пропущен" "0" "$(grep -c '^\[\]$' "$WORK/km_empty.log")"
 check "kill_matching непустой pid убит" "1" "$(grep -c '^\[44444\]$' "$WORK/km_empty.log")"
 
+echo "=== [S-g2] _kill_matching: точные шаблоны по _self_path ==="
+# stop_all использует анкорированные шаблоны `^bash $self( |$)` и
+# `^$self( |$)`. Допустимо: bash /usr/local/bin/ocvpn --watch и
+# /usr/local/bin/ocvpn --watch. Недопустимо: vim/less/ssh ocvpn и
+# vim /usr/local/bin/ocvpn (старая маска ловила всё, что кончается на ocvpn).
+_km_pat_real() { # out
+    local out="$1"
+    (
+        source "$OCVPN_SCRIPT" >/dev/null 2>&1
+        trap - EXIT
+        _self_path() { printf '/usr/local/bin/ocvpn'; }
+        local self self_re
+        self="$(_self_path)"
+        self_re="$(printf '%s' "$self" | sed 's/[][\\.^$*+?(){}|]/\\&/g')"
+        pgrep() { # -f PATTERN
+            shift; local p="$1" pid cmd
+            while IFS=$'\t' read -r pid cmd; do
+                [[ -z "$pid" ]] && continue
+                if [[ "$cmd" =~ $p ]]; then printf '%s\n' "$pid"; fi
+            done <<'CMD_EOF'
+11111	vim ocvpn
+22222	less ocvpn
+33333	ssh ocvpn
+44444	bash /usr/local/bin/ocvpn --watch
+55555	/usr/local/bin/ocvpn --watch
+66666	vim /usr/local/bin/ocvpn
+CMD_EOF
+        }
+        local km_phase=1
+        kill() { printf '%s %s\n' "$km_phase" "$1" >> "$out"; return 0; }
+        _kill_matching "^bash ${self_re}( |$)"
+        km_phase=2
+        _kill_matching "^${self_re}( |$)"
+        exit 0
+    ) 2>/dev/null || true
+}
+: > "$WORK/km_pat.log"
+_km_pat_real "$WORK/km_pat.log"
+check "tmpl: bash \$self убил bash /usr/local/bin/ocvpn --watch" "1" \
+    "$(grep -c '^1 44444$' "$WORK/km_pat.log")"
+check_true "tmpl: bash \$self не трогал /usr/local/bin/ocvpn --watch" \
+    test -z "$(grep '^1 55555$' "$WORK/km_pat.log")"
+check "tmpl: \$self убил /usr/local/bin/ocvpn --watch" "1" \
+    "$(grep -c '^2 55555$' "$WORK/km_pat.log")"
+check_true "tmpl: \$self не трогал bash /usr/local/bin/ocvpn --watch" \
+    test -z "$(grep '^2 44444$' "$WORK/km_pat.log")"
+check_true "tmpl: не трогал vim ocvpn"  test -z "$(grep '11111' "$WORK/km_pat.log")"
+check_true "tmpl: не трогал less ocvpn" test -z "$(grep '22222' "$WORK/km_pat.log")"
+check_true "tmpl: не трогал ssh ocvpn"  test -z "$(grep '33333' "$WORK/km_pat.log")"
+check_true "tmpl: не трогал vim /usr/local/bin/ocvpn" test -z "$(grep '66666' "$WORK/km_pat.log")"
+
 echo "=== [S-h] pf_remove_refs (снятие наследия <=1.5.6) ==="
 printf 'rdr-anchor "x" %s\nanchor "y" %s\npass all\n' "$PF_MARK" "$PF_MARK" > "$PF_CONF"
 pf_remove_refs; rc=$?
@@ -320,6 +371,9 @@ check_true "st1 hosts"     grep -q "записей ocvpn — " <<<"$out"
 check_true "st1 exit IP"   grep -q "exit IP: 5.6.7.8" <<<"$out"
 check_true "st1 карантин"  grep -q "карантин: 1 записей" <<<"$out"
 check_true "st1 вотчдог"   grep -q "вотчдог: запущен (pid $$)" <<<"$out"
+check_true "st1 пул 0"     grep -q "пул: 0 нод" <<<"$out"
+check_true "st1 probe-xray" grep -q "probe-xray: 3" <<<"$out"
+check_true "st1 вотчдоги 0" grep -q "вотчдоги: 0" <<<"$out"
 check "st1 rc" "0" "$rc"
 
 # (2) всё выключено / пусто
@@ -354,6 +408,20 @@ check_true "st4 mac порт 443" grep -q "порт 443:" <<<"$out"
 : > "$HOSTS_FILE"
 out="$( OCVPN_OS=Darwin; pgrep() { return 1; }; do_status 2>&1 )"
 check_true "st4 mac hosts нет" grep -q "маршруты (hosts → 127.0.0.1): нет" <<<"$out"
+
+# (5) balanced активен: пул из nodes.json
+printf 'ACTIVE_LABEL=balancer\nACTIVE_HOST=balancer\nACTIVE_PORT=12345\nXRAY_PID=%s\n' "$$" > "$ACTIVE_FILE"
+mkdir -p "$TMPDIR/balanced"
+printf '%s' '[{"tag":"node-1","protocol":"vless","settings":{"address":"10.0.0.1","port":10001}},
+             {"tag":"node-2","protocol":"vless","settings":{"address":"10.0.0.2","port":10002}},
+             {"tag":"node-3","protocol":"vless","settings":{"address":"10.0.0.3","port":10003}}]' > "$TMPDIR/balanced/nodes.json"
+export OCVPN_BALANCED_ACTIVE=1
+out="$( OCVPN_OS=Linux; pgrep() { return 1; }; ss() { :; }; iptables() { :; }; curl() { echo 5.6.7.8; }; do_status 2>&1 )"
+check_true "st5 пул 3 нод" grep -q "пул: 3 нод" <<<"$out"
+check_true "st5 probe-xray 0" grep -q "probe-xray: 0" <<<"$out"
+check_true "st5 вотчдоги 0" grep -q "вотчдоги: 0" <<<"$out"
+unset OCVPN_BALANCED_ACTIVE
+rm -f "$ACTIVE_FILE" "$TMPDIR/balanced/nodes.json"
 
 echo "=== [S-l] do_restart ==="
 # (1) успех: фоновый _spawn пишет свежий active.env, процесс жив

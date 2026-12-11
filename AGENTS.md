@@ -1,4 +1,4 @@
-# AGENTS.md — как агенту установить и обслуживать ocvpn (v1.6.0)
+# AGENTS.md — как агенту установить и обслуживать ocvpn (v1.6.4)
 
 Этот репозиторий — **ocvpn**: прозрачный VPN, который заворачивает через туннель
 ТОЛЬКО трафик к эндпоинтам opencode и провайдеров моделей (opencode.ai,
@@ -96,7 +96,7 @@ SOCKS/ноды.
 
 ```sh
 sudo systemctl enable --now ocvpn
-ocvpn --version                 # ocvpn 1.6.0
+ocvpn --version                 # ocvpn 1.6.4
 ocvpn --status                  # ключ balanced-N, порты, маршруты, вотчдог
 ocvpn --hosts                   # домены через VPN
 ```

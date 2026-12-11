@@ -1,0 +1,15 @@
+## crapper
+$ crapper ocvpn-tests.sh ocvpn.sh packaging/debian/build.sh --no-coverage
+No source files to analyze.
+
+## dryer
+$ dryer ocvpn-tests.sh ocvpn.sh packaging/debian/build.sh --threshold 0.8
+No source files to analyze.
+
+## mutator
+$ mutator ocvpn-tests.sh ocvpn.sh packaging/debian/build.sh --scan
+No source files to mutate.
+
+## bash
+$ bash -n ocvpn-tests.sh ocvpn.sh packaging/debian/build.sh
+bash -n OK

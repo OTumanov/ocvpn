@@ -5,6 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+UMask=0077
 Environment=OCVPN_ENABLE_WATCH=1
 ExecStart=/usr/local/bin/ocvpn
 ExecStop=/usr/local/bin/ocvpn --cleanup

@@ -90,4 +90,32 @@ check "balanced: google balancer" "1" "$(jget "$d/config.json" "sum(1 for b in d
 check "balanced: google rule" "1" "$(jget "$d/config.json" "sum(1 for r in d['routing']['rules'] if r.get('balancerTag')=='google' and r.get('domainSuffix'))")"
 check "balanced: gnode outbound" "1" "$(jget "$d/config.json" "sum(1 for o in d['outbounds'] if o.get('tag')=='gnode-1')")"
 
+# --- balanced rotation: карантиним текущие ноды пула перед rebuild ---
+echo "=== [B-y] balanced rotation quarantine ==="
+d="$(mk)"
+printf '%s' '[{"tag":"node-1","protocol":"vless","settings":{"address":"10.0.0.1","port":10001}},
+             {"tag":"node-2","protocol":"vless","settings":{"address":"10.0.0.2","port":10002}}]' > "$d/nodes.json"
+mkdir -p "$TMPDIR/balanced"
+cp "$d/nodes.json" "$TMPDIR/balanced/nodes.json"
+export OCVPN_BALANCED_ACTIVE=1
+export ACTIVE_EXIT_IP="1.2.3.4"
+: > "$WORK/q_calls.log"
+quarantine_add() { printf '%s %s %s %s %s\n' "$1" "$2" "$3" "$4" "$5" >> "$WORK/q_calls.log"; return 0; }
+rebuild_balanced_pool() { return 0; }
+ROTATING=0
+rotate_now >/dev/null 2>&1
+check "quarantine: node-1 вызван" "1" "$(grep -c '^10.0.0.1 10001 1.2.3.4 manual rotate 1$' "$WORK/q_calls.log")"
+check "quarantine: node-2 вызван" "1" "$(grep -c '^10.0.0.2 10002 1.2.3.4 manual rotate 1$' "$WORK/q_calls.log")"
+unset OCVPN_BALANCED_ACTIVE
+
+# --- balanced rotation: нет nodes.json — не падает ---
+d2="$(mk)"
+rm -f "$TMPDIR/balanced/nodes.json"
+export OCVPN_BALANCED_ACTIVE=1
+rebuild_balanced_pool() { return 0; }
+ROTATING=0
+rotate_now >/dev/null 2>&1; rc=$?
+check "quarantine: нет nodes.json rc=0" "0" "$rc"
+unset OCVPN_BALANCED_ACTIVE
+
 finish

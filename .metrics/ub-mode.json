@@ -1,0 +1,25 @@
+{
+  "created_at": "2026-12-11T11:49:17.405965+00:00",
+  "files": [
+    "ocvpn.sh",
+    "ocvpn-tests.sh",
+    "packaging/debian/build.sh"
+  ],
+  "crapper": {
+    "command": "crapper ocvpn.sh ocvpn-tests.sh packaging/debian/build.sh --no-coverage",
+    "worst": null,
+    "new_over_threshold": [],
+    "pre_existing_over_threshold": [],
+    "notes": "bash не поддерживается crapper (No source files to analyze)."
+  },
+  "dryer": {
+    "command": "dryer ocvpn.sh ocvpn-tests.sh packaging/debian/build.sh --threshold 0.8",
+    "max_rank": null,
+    "notes": "bash не поддерживается dryer (No source files to analyze); фактический вывод в .metrics/tools.txt."
+  },
+  "mutator": {
+    "command": "mutator ocvpn.sh ocvpn-tests.sh packaging/debian/build.sh --scan",
+    "survivors": [],
+    "notes": "bash не поддерживается mutator (No source files to mutate)."
+  }
+}

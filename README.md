@@ -3,7 +3,7 @@
 Прозрачная маршрутизация эндпоинтов [opencode](https://opencode.ai) и провайдеров
 моделей через VLESS-VPN. Весь остальной трафик хоста не затрагивается.
 
-**Текущая версия: v1.6.0 — сбалансированный демон.**
+**Текущая версия: v1.6.4 — сбалансированный демон.**
 
 ## Что нового в v1.6.0
 
@@ -47,6 +47,12 @@ Free-тариф opencode/zen/go лимитируется **по IP**: смена
   (пока старый пул ещё работает).
 - **Single (legacy, `OCVPN_BALANCE=0` или `--single`).** Классический ocvpn: один
   рабочий ключ, ротация по лимиту.
+
+**Google-pool.** Отдельный пул для `google.com` (`OCVPN_GOOGLE_POOL`, по умолчанию 3):
+ноды проверяются по `https://www.google.com/generate_204`, а трафик к `*.google.com`
+маршрутизируется через отдельный балансер `google` (`balancerTag`), остальной трафик —
+через основной `balanced`. Правило `domainSuffix: ["google.com"]` добавляется в routing
+только при наличии google-нод.
 
 **Цикл демона:**
 
@@ -152,7 +158,7 @@ https://github.com/OTumanov/ocvpn/blob/main/AGENTS.md
 ```bash
 sudo systemctl enable --now ocvpn
 ocvpn --status                         # ключ, порты, маршруты, вотчдог
-ocvpn --version                        # ocvpn 1.6.0
+ocvpn --version                        # ocvpn 1.6.4
 ```
 
 Проверить, что трафик реально идёт через VPN:
@@ -293,6 +299,8 @@ ocvpn --update
 | `OCVPN_SKIP_RU` | `0` — не пропускать РФ-ноды по имени |
 | `OCVPN_BLOCKED_COUNTRIES` | страны exit-нод, которые не берём в пул (дефолт `RU,BY`) |
 | `OCVPN_GEO_QUARANTINE_HOURS` | карантин ноды за геоблок (дефолт `12`) |
+| `OCVPN_GOOGLE_POOL` | размер пула google.com для отдельного балансера (дефолт `3`); ноды проверяются по `https://www.google.com/generate_204`, трафик к `*.google.com` идёт через балансер `google` |
+| `OCVPN_MODEL_PROBE` | `1` — проверять доступность free-моделей opencode (ping); `0` — отключить: не читать `auth.json`/`opencode.db` и не делать curl |
 | `OCVPN_NO_ELEVATE` | `1` — не перезапускаться через `sudo` |
 | `OCVPN_REPO` | GitHub-репо для `--update` |
 | `OCVPN_NO_UPDATE_CHECK` / `OCVPN_UPDATE_TTL` | авто-проверка обновлений |

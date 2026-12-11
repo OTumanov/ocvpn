@@ -263,13 +263,8 @@ OPENCODE_DOMAINS=("stub.example")
 
 echo "DARWIN_OS=$OCVPN_OS"
 echo "DARWIN_RESOLVE=$(resolve_ipv4 stub.example)"
-pf_anchor_content > "$TESTS_DIR/anchor.txt"
-echo "ANCHOR_HAS_TABLE=$(grep -c '<ocvpn_targets>' "$TESTS_DIR/anchor.txt")"
-echo "ANCHOR_HAS_RDR=$(grep -c 'rdr pass on lo0' "$TESTS_DIR/anchor.txt")"
-echo "ANCHOR_HAS_IP=$(grep -c '93.184.216.34' "$TESTS_DIR/anchor.txt")"
-pf_ensure_refs
-pf_ensure_refs  # повтор — без дубликатов
-echo "REFS_COUNT=$(grep -c -- "$PF_MARK" "$PF_CONF")"
+# Совместимость: legacy pf-правила (<=1.5.6) должны сниматься, новых не добавляем.
+printf '%s\n' "anchor \"ocvpn_legacy\" # $PF_MARK" >> "$PF_CONF"
 pf_remove_refs
 echo "REFS_AFTER_CLEAN=$(grep -c -- "$PF_MARK" "$PF_CONF" || true)"
 # диспетчер обязан выбрать darwin-ветку и НЕ звать iptables
@@ -287,10 +282,7 @@ check_darwin() { # $1=имя $2=ожидаемая строка
 }
 check_darwin "darwin OS-detect" "DARWIN_OS=Darwin"
 check_darwin "darwin resolve" "DARWIN_RESOLVE=93.184.216.34"
-check_darwin "darwin anchor" "ANCHOR_HAS_RDR=1"
-check_darwin "darwin anchor IP" "ANCHOR_HAS_IP=1"
-check_darwin "darwin refs идемпотентны" "REFS_COUNT=3"
-check_darwin "darwin refs cleanup" "REFS_AFTER_CLEAN=0"
+check_darwin "darwin legacy pf cleanup" "REFS_AFTER_CLEAN=0"
 check_darwin "darwin dispatch" "DARWIN_DISPATCH"
 rm -rf "$STUBROOT"
 

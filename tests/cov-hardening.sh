@@ -80,11 +80,11 @@ check "maybe_elevate: root -> 0" \
 
 echo "=== [5b] _elevate_active / _elevate_exec dry-run ==="
 check "_elevate_active: не-TTY -> 1" "1" "$(_elevate_active; echo $?)"
-check "_elevate_active: ASSUME_TTY -> 0" "0" "$(OCVPN_ASSUME_TTY=1 _elevate_active; echo $?)"
+check "_elevate_active: ASSUME_TTY -> 0" "0" "$(id() { echo 1000; }; OCVPN_ASSUME_TTY=1 _elevate_active; echo $?)"
 check "_elevate_active: root -> 1" "1" "$(id() { echo 0; }; _elevate_active; echo $?)"
 check "maybe_elevate dry-run: SUDO-строка" \
     "SUDO $0 --user-home $HOME --daemon" \
-    "$(OCVPN_ASSUME_TTY=1 OCVPN_ELEVATE_DRYRUN=1 maybe_elevate --daemon 2>/dev/null)"
+    "$(id() { echo 1000; }; OCVPN_ASSUME_TTY=1 OCVPN_ELEVATE_DRYRUN=1 maybe_elevate --daemon 2>/dev/null)"
 
 # ===========================================================================
 echo "=== [6] _self_and_ancestors / _is_own_proc ==="
@@ -256,7 +256,7 @@ check "HOME задаётся при пустом HOME" "$_exp_home" "$_dh"
 # ===========================================================================
 echo "=== [18] _elevate_exec: ветка без доп. аргументов ==="
 check "maybe_elevate dry-run без extra" "SUDO $0 --user-home /h" \
-    "$(OCVPN_ASSUME_TTY=1 OCVPN_ELEVATE_DRYRUN=1 maybe_elevate --user-home /h 2>/dev/null)"
+    "$(id() { echo 1000; }; OCVPN_ASSUME_TTY=1 OCVPN_ELEVATE_DRYRUN=1 maybe_elevate --user-home /h 2>/dev/null)"
 
 # ===========================================================================
 echo "=== [19] opencode_present override / trojan fp / do_status iptables ==="

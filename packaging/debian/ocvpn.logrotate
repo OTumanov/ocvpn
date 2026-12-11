@@ -1,0 +1,7 @@
+/var/log/ocvpn.log {
+    daily
+    rotate 7
+    compress
+    copytruncate
+    create 0600 root root
+}

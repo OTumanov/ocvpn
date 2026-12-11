@@ -48,6 +48,11 @@ no_cleanup 2>/dev/null || true
 # ocvpn.sh при source ставит свой trap cleanup и no_cleanup его снимает —
 # возвращаем наш trap, иначе $WORK утекает.
 trap _cleanup EXIT
+# Первый запуск после обновления не должен подмешивать fallback-подписку
+# в тестах: фиксируем «версия уже применена» в изолированном state-каталоге.
+# FIRST_RUN_AFTER_UPDATE вычисляется при source, поэтому гасим его явно.
+FIRST_RUN_AFTER_UPDATE=0
+printf '%s\n' "$OCVPN_VERSION" > "$OCVPN_LAST_VERSION_FILE" 2>/dev/null || true
 
 # --- изолированные пути состояния/маршрутов ---
 TMPDIR="$WORK/tmp"; mkdir -p "$TMPDIR"
