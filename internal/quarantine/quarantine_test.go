@@ -230,6 +230,7 @@ func TestIsBlocked(t *testing.T) {
 		{"host:port совпадает, другой exit_ip", "h.com", 443, "9.9.9.9", true},
 		{"exit_ip совпадает, другой хост:port", "nope.com", 444, "1.1.1.1", true},
 		{"пустой exit_ip не матчит по ip", "h.com", 444, "", false},
+		{"непустой exit_ip без совпадения", "nope.com", 9999, "9.9.9.9", false},
 		{"ничего не совпадает", "nope.com", 9999, "", false},
 	}
 	for _, tc := range tests {

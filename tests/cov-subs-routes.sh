@@ -220,6 +220,23 @@ check "hosts маркер" "1" "$(grep -c "$HOSTS_MARK" "$HOSTS_FILE")"
 check "hosts запись" "1" "$(grep -c '^93.184.216.34 *stub.example # opencode-vpn$' "$HOSTS_FILE")"
 hosts_setup >/dev/null 2>&1
 check "hosts_setup идемпотентен" "1" "$(grep -c 'stub.example' "$HOSTS_FILE")"
+# дедуп: repeated IP / repeated domain в одном вызове -> одна строка (awk '!seen[$0]++')
+SAVE_EXPANDED_DOMAINS_HS="$(declare -f expanded_domains)"
+printf '# test hosts\n' > "$HOSTS_FILE"
+resolve_ipv4() { printf '93.184.216.34\n93.184.216.34\n'; }
+OPENCODE_DOMAINS=("dup.example")
+hosts_setup >/dev/null 2>&1
+check "hosts_setup дедуп дубль-IP" "1" "$(grep -c 'dup.example' "$HOSTS_FILE")"
+printf '# test hosts\n' > "$HOSTS_FILE"
+resolve_ipv4() { printf '93.184.216.34\n'; }
+expanded_domains() { printf 'dup.example\ndup.example\n'; }
+hosts_setup >/dev/null 2>&1
+check "hosts_setup дедуп дубль-домен" "1" "$(grep -c 'dup.example' "$HOSTS_FILE")"
+eval "$SAVE_EXPANDED_DOMAINS_HS"
+# восстановим окружение для следующих проверок
+printf '# test hosts\n' > "$HOSTS_FILE"
+resolve_ipv4() { echo 93.184.216.34; }
+OPENCODE_DOMAINS=("stub.example")
 printf '1.2.3.4 keepme # other\n9.9.9.9 x # opencode-vpn\n' >> "$HOSTS_FILE"
 hosts_cleanup >/dev/null 2>&1
 check "hosts_cleanup оставил чужие" "1" "$(grep -c 'keepme' "$HOSTS_FILE")"
@@ -269,6 +286,37 @@ if [[ -r /proc/$$ ]]; then
     check "xray pid-owner правило" "1" "$(grep -c -- "--pid-owner $XRAY_PID -j RETURN" "$IPT_CALLS")"
 fi
 check "hosts_setup вызван" "1" "$(grep -c '^hosts_setup$' "$IPT_CALLS")"
+# предочистка: cleanup (-F) должен выполниться до добавления правил (-A) в setup_routes_linux
+flush_line=$(grep -n -- '^ipt .* -F OPENCODE_VPN' "$IPT_CALLS" | head -1 | cut -d: -f1)
+first_add_line=$(grep -n -- '^ipt .* -A OPENCODE_VPN' "$IPT_CALLS" | head -1 | cut -d: -f1)
+if [[ -n "$flush_line" && -n "$first_add_line" && "$flush_line" -lt "$first_add_line" ]]; then
+    check "setup_routes_linux: предочистка -F до -A" "1" "1"
+else
+    check "setup_routes_linux: предочистка -F до -A" "1" "0"
+fi
+# то же, но мок iptables через temp PATH (без реального iptables)
+(
+  MOCKBIN="$WORK/mockbin"; mkdir -p "$MOCKBIN"
+  cat > "$MOCKBIN/iptables" <<'MOCK'
+#!/usr/bin/env bash
+echo "ipt $*" >> "${IPT_CALLS:?}"
+[[ "$*" == *"-S OUTPUT"* ]] && printf -- '-A OUTPUT -p tcp -j %s\n' "${IPTABLES_CHAIN:-OPENCODE_VPN}"
+[[ "$*" == *"--pid-owner"* ]] && exit 1
+exit 0
+MOCK
+  chmod +x "$MOCKBIN/iptables"
+  export IPT_CALLS IPTABLES_CHAIN
+  : > "$IPT_CALLS"
+  unset -f iptables
+  PATH="$MOCKBIN:$PATH" setup_routes_linux >/dev/null 2>&1 || true
+)
+flush_line=$(grep -n -- '^ipt .* -F OPENCODE_VPN' "$IPT_CALLS" | head -1 | cut -d: -f1)
+first_add_line=$(grep -n -- '^ipt .* -A OPENCODE_VPN' "$IPT_CALLS" | head -1 | cut -d: -f1)
+if [[ -n "$flush_line" && -n "$first_add_line" && "$flush_line" -lt "$first_add_line" ]]; then
+    check "setup_routes_linux: предочистка -F до -A (PATH-мок)" "1" "1"
+else
+    check "setup_routes_linux: предочистка -F до -A (PATH-мок)" "1" "0"
+fi
 ( setup_routes_linux >/dev/null 2>"$WORK/err_pidowner" )
 if [[ -r /proc/$$ ]]; then
     check_true "warn: pid-owner не поддержан" grep -q 'не поддержан' "$WORK/err_pidowner"

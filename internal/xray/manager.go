@@ -36,7 +36,6 @@ type Process struct {
 
 	mu      sync.Mutex
 	stopped bool
-	waited  bool
 	waitErr error
 }
 
@@ -112,7 +111,6 @@ func (p *Process) Stop() error {
 		defer close(done)
 		p.mu.Lock()
 		p.waitErr = cmd.Wait()
-		p.waited = true
 		p.mu.Unlock()
 	}()
 	select {
@@ -169,7 +167,6 @@ func (p *Process) Wait() error {
 	if cmd != nil {
 		p.mu.Lock()
 		p.waitErr = cmd.Wait()
-		p.waited = true
 		p.stopped = true
 		p.mu.Unlock()
 	}
@@ -197,7 +194,6 @@ func (p *Process) stop(ctxErr error) error {
 		defer close(done)
 		p.mu.Lock()
 		p.waitErr = p.cmd.Wait()
-		p.waited = true
 		p.mu.Unlock()
 	}()
 	select {

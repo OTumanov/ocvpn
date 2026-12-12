@@ -1040,3 +1040,11 @@ func TestFilterUsableOutboundsDropsFixtures(t *testing.T) {
 		t.Fatalf("kept %d, want 1", len(got))
 	}
 }
+
+func TestFilterUsableOutboundsDropsPortZero(t *testing.T) {
+	portZero := convert.Outbound{Raw: []byte(`{"protocol":"vless","settings":{"address":"1.2.3.4","port":0,"id":"11111111-2222-3333-4444-555555555555"}}`)}
+	got := filterUsableOutbounds([]convert.Outbound{portZero})
+	if len(got) != 0 {
+		t.Fatalf("port=0 must be dropped, kept %d", len(got))
+	}
+}
