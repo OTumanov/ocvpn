@@ -234,3 +234,35 @@
 
 Задачи готовы к постановке. Выполнение начинается только по команде владельца;
 до этого код/тесты не трогаются, сервис не запускается.
+
+## 6. Дополнения по факту выполнения
+
+- **T9a (main wiring)** — добавлена: сборка `main` (конфиг → оркестратор → nodes.json →
+  кэш, exit 0/1/2/3, warm start, `--script`). Критерий: `cmd` ≥90% (получено 91.4%).
+- **T9b (report wiring)** — добавлена: `report.json` по каждому кандидату, причины
+  ok/dead/blocked_country/convert_error/start_error/skipped; нужен для карантина T10.
+- Порядок: T9a → T9b → T10 (карантин читает отчёт) → T11 → T12.
+
+### Статус (2026-12-12)
+
+| Задача | Статус | Evidence |
+|---|---|---|
+| T0.1 WIP-аудит | done | docs/review/wip-probe.patch, wip-decision.md |
+| T1 CLI | done | evidence/ocvpn-probe-T1 |
+| T2 конвертер | done | evidence/ocvpn-probe-T2 |
+| T3 порты | done | evidence/ocvpn-probe-T3 |
+| T4 probe | done | evidence/ocvpn-probe-T4 |
+| T5 xray | done | evidence/ocvpn-probe-T5 |
+| T6 report/карантин | done | evidence/ocvpn-probe-T6 |
+| T7 оркестратор | done | evidence/ocvpn-probe-T7 |
+| T8 nodes/кэш | done | evidence/ocvpn-probe-T8 |
+| T9a main | done | evidence/ocvpn-probe-T9a |
+| T9b report wiring | done | evidence/ocvpn-probe-T9 |
+| T9 e2e | done | evidence/ocvpn-probe-T9 |
+| T10 bash-хук | done | evidence/ocvpn-probe-T10 |
+| T11 гейт/CI/релиз | done | evidence/ocvpn-probe-T11 |
+| T12 приёмка | done | evidence/ocvpn-probe-T12 |
+
+Итог T12: холодный 1983 мс (≤3 с), тёплый **4–5 мс** (≤2 с, при уникальных host:port),
+live — NOT MEASURED (VPN выключен владельцем), эквивалентность на стенде — PASS,
+сирот/портов нет, gate rc=0.
