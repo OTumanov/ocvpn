@@ -1,0 +1,9 @@
+FAIL: flags: --jobs 12 по умолчанию (want=[12] got=[])
+FAIL: flags: --timeout 4s по умолчанию (want=[4s] got=[])
+FAIL: flags: --quarantine по умолчанию = $OCVPN_STATE_DIR/quarantine.tsv (want=[/tmp/ocvpn-cov-QenjY4/state/quarantine.tsv] got=[])
+FAIL: flags: --blocked RU,BY по умолчанию (want=[RU,BY] got=[])
+FAIL: flags(override): --jobs 20 (want=[20] got=[])
+FAIL: flags(override): --timeout 7s (want=[7s] got=[])
+FAIL: flags(override): --quarantine custom OCVPN_STATE_DIR (want=[/tmp/ocvpn-cov-QenjY4/cfg.iOgQNC/custom-state/quarantine.tsv] got=[])
+FAIL: flags(override): --blocked RU (want=[RU] got=[])
+Итог: PASS=52 FAIL=8

@@ -74,6 +74,9 @@ exit "$rc"
 STUB
 chmod +x "$WORK/stub-probe"
 
+# Значение аргумента, следующего за флагом $2 в argv-дампе $1 (по одному аргументу на строку).
+argval() { awk -v f="$2" '$0 == f { getline; print; exit }' "$1"; }
+
 # ---- rc=0: успех, bash-путь не вызывается, nodes.json принят ----
 d="$(mk)"; seed "$d/subs.txt"
 : > "$QUAR_CALLS"; BASH_PROBE_CALLS=0
@@ -91,6 +94,31 @@ check_true "rc0: args содержат --n" grep -q -- "--n" "$d/args.txt"
 check_true "rc0: args содержат --prefix" grep -q -- "--prefix" "$d/args.txt"
 check_true "rc0: args содержат --report" grep -q -- "--report" "$d/args.txt"
 check "rc0: quarantine не вызван (нет report)" "0" "$(wc -l < "$QUAR_CALLS" | tr -d ' ')"
+
+# ---- флаги probe: --jobs/--timeout/--quarantine/--blocked (дефолты и override) ----
+dA="$(mk)"; seed "$dA/subs.txt"
+: > "$QUAR_CALLS"; BASH_PROBE_CALLS=0
+STUB_RC=0 STUB_NODES=3 STUB_ARGS_LOG="$dA/args.txt" STUB_REPORT="" \
+    OCVPN_PROBE_BIN="$WORK/stub-probe" \
+    build_balanced_nodes "$dA/subs.txt" "$dA/nodes.json" 3 >/dev/null 2>&1; rc=$?
+check "flags: rc=0" "0" "$rc"
+check "flags: --jobs 12 по умолчанию" "12" "$(argval "$dA/args.txt" --jobs)"
+check "flags: --timeout 4s по умолчанию" "4s" "$(argval "$dA/args.txt" --timeout)"
+check "flags: --quarantine по умолчанию = \$OCVPN_STATE_DIR/quarantine.tsv" "$OCVPN_STATE_DIR/quarantine.tsv" "$(argval "$dA/args.txt" --quarantine)"
+check "flags: --blocked RU,BY по умолчанию" "RU,BY" "$(argval "$dA/args.txt" --blocked)"
+
+dB="$(mk)"; seed "$dB/subs.txt"
+: > "$QUAR_CALLS"; BASH_PROBE_CALLS=0
+STUB_RC=0 STUB_NODES=3 STUB_ARGS_LOG="$dB/args.txt" STUB_REPORT="" \
+    OCVPN_PROBE_JOBS=20 OCVPN_PROBE_TIMEOUT=7s OCVPN_BLOCKED_COUNTRIES=RU \
+    OCVPN_STATE_DIR="$dB/custom-state" \
+    OCVPN_PROBE_BIN="$WORK/stub-probe" \
+    build_balanced_nodes "$dB/subs.txt" "$dB/nodes.json" 3 >/dev/null 2>&1; rc=$?
+check "flags(override): rc=0" "0" "$rc"
+check "flags(override): --jobs 20" "20" "$(argval "$dB/args.txt" --jobs)"
+check "flags(override): --timeout 7s" "7s" "$(argval "$dB/args.txt" --timeout)"
+check "flags(override): --quarantine custom OCVPN_STATE_DIR" "$dB/custom-state/quarantine.tsv" "$(argval "$dB/args.txt" --quarantine)"
+check "flags(override): --blocked RU" "RU" "$(argval "$dB/args.txt" --blocked)"
 
 # ---- rc=3: частичный успех, warn, без повторного probe ----
 d2="$(mk)"; seed "$d2/subs.txt"

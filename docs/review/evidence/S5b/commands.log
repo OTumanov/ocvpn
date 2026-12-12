@@ -1,0 +1,22 @@
+# S5b commands (2026-12-12, workdir /home/it-2/ocvpn-probe, venv n/a)
+# --- baseline (до правок) ---
+OCVPN_SCRIPT=$PWD/ocvpn.sh bash tests/cov-probe-integration.sh   # -> Итог: PASS=50 FAIL=0 (baseline-integration.txt)
+bash ocvpn-tests.sh                                               # -> Итог: PASS=73 FAIL=0 (baseline-ocvpn-tests.txt)
+# --- RED (тест добавлен, хук ещё без флагов) ---
+OCVPN_SCRIPT=$PWD/ocvpn.sh bash tests/cov-probe-integration.sh   # rc=1, 8 FAIL про flags:* -> RED.txt
+# --- правка ocvpn.sh: добавлены --jobs/--timeout/--quarantine/--blocked в вызов ocvpn-probe ---
+bash -n ocvpn.sh
+OCVPN_SCRIPT=$PWD/ocvpn.sh bash tests/cov-probe-integration.sh   # rc=0, Итог: PASS=60 FAIL=0 -> GREEN.txt
+# --- Go: бинарь переживает отсутствие quarantine.tsv ---
+go build -o /tmp/opencode/s5b/ocvpn-probe ./cmd/ocvpn-probe && echo BUILD_OK   # OK (после завершения S4-правки в main.go; первая попытка упала внутри чужого mid-edit интервала)
+/tmp/opencode/s5b/ocvpn-probe --subs /tmp/opencode/s5b/subs.txt --out /tmp/opencode/s5b/nodes.json --n 3 --jobs 12 --timeout 1s --quarantine /tmp/opencode/s5b/quarantine-nonexistent.tsv --blocked RU,BY --xray /bin/false --report /tmp/opencode/s5b/report.json
+#   rc=1 (0 валидных нод при stub-xray /bin/false), сообщений про отсутствующий quarantine.tsv нет; rc != 2 (не ошибка конфигурации)
+/tmp/opencode/s5b/ocvpn-probe ... --jobs bogus ...              # rc=2, "флаги: invalid value \"bogus\" for flag -jobs" -> флаги реально доходят до парсера
+# --- мутант: убрать --jobs из хука ---
+cp ocvpn.sh /tmp/opencode/s5b/ocvpn.sh.bak
+sed -i 's/ --jobs "${OCVPN_PROBE_JOBS:-12}"//' ocvpn.sh
+OCVPN_SCRIPT=$PWD/ocvpn.sh bash tests/cov-probe-integration.sh   # rc=1, FAIL=2 (jobs default+override) -> mutation.txt
+cp /tmp/opencode/s5b/ocvpn.sh.bak ocvpn.sh && cmp ocvpn.sh /tmp/opencode/s5b/ocvpn.sh.bak   # identical
+bash -n ocvpn.sh && OCVPN_SCRIPT=$PWD/ocvpn.sh bash tests/cov-probe-integration.sh   # rc=0, PASS=60 FAIL=0
+# --- после правки ---
+bash ocvpn-tests.sh                                               # rc=0, Итог: PASS=73 FAIL=0 (как в baseline) -> ocvpn-tests.txt

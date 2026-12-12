@@ -1,0 +1,3 @@
+FAIL: flags: --jobs 12 по умолчанию (want=[12] got=[])
+FAIL: flags(override): --jobs 20 (want=[20] got=[])
+Итог: PASS=58 FAIL=2

@@ -928,7 +928,7 @@ build_balanced_nodes() {
         local _probe_cands="$work/cands.txt"
         candidate_pool "$subs_file" > "$_probe_cands" || true
         local _probe_rc=0
-        OCVPN_PROBE_DEBUG="${OCVPN_DEBUG:-}" "$_probe_bin" --subs "$_probe_cands" --out "$out" --n "$n" --prefix "$prefix" --probe-url "${OCVPN_PROBE_PROBE_URL:-https://www.google.com/generate_204}" --xray "${XRAY_BIN:-xray}" --report "$work/report.json" 2>>"$OCVPN_LOG" || _probe_rc=$?
+        OCVPN_PROBE_DEBUG="${OCVPN_DEBUG:-}" "$_probe_bin" --subs "$_probe_cands" --out "$out" --n "$n" --prefix "$prefix" --probe-url "${OCVPN_PROBE_PROBE_URL:-https://www.google.com/generate_204}" --xray "${XRAY_BIN:-xray}" --report "$work/report.json" --jobs "${OCVPN_PROBE_JOBS:-12}" --timeout "${OCVPN_PROBE_TIMEOUT:-4s}" --quarantine "${OCVPN_STATE_DIR:-$HOME/.local/share/ocvpn}/quarantine.tsv" --blocked "${OCVPN_BLOCKED_COUNTRIES:-RU,BY}" 2>>"$OCVPN_LOG" || _probe_rc=$?
         case "$_probe_rc" in
             0)
                 ocvpn_probe_quarantine_from_report "$work/report.json"
