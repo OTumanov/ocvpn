@@ -633,3 +633,29 @@ func TestPatchSocksPortBadInboundsType(t *testing.T) {
 		t.Fatal("expected error for wrong inbounds type")
 	}
 }
+
+func TestProbeOneOKWhenPoolFull(t *testing.T) {
+	f := &fakeDeps{probeResults: map[string]probe.Result{
+		"127.0.0.1:24001": {Status: 200, Class: probe.ClassOK},
+	}}
+	c := newController(f, params{n: 1, jobs: 1, limit: 1, probeURL: "http://x"}, context.Background())
+	c.results = []string{"already"}
+	c.probeOne("second")
+	if len(c.results) != 1 {
+		t.Fatalf("results=%d, want 1 (no overflow)", len(c.results))
+	}
+}
+
+func TestProbeOneBlockedCountry(t *testing.T) {
+	f := &fakeDeps{probeResults: map[string]probe.Result{
+		"127.0.0.1:24001": {Status: 451, Class: probe.ClassBlockedCountry},
+	}}
+	c := newController(f, params{n: 1, jobs: 1, limit: 1, probeURL: "http://x"}, context.Background())
+	c.probeOne("blocked")
+	if len(c.results) != 0 {
+		t.Fatalf("blocked node accepted: %v", c.results)
+	}
+	if len(c.outcomeRecords) != 1 || c.outcomeRecords[0].reason != "blocked_country" {
+		t.Fatalf("outcomes=%v", c.outcomeRecords)
+	}
+}

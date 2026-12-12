@@ -1,0 +1,30 @@
+T12 — Сироты/порты после прогонов
+
+Проверка отсутствия сиротских процессов:
+  $ pgrep -f 'fake-xray|ocvpn-probe'
+  → (пусто, нет процессов)
+
+Результат: PASS — после всех прогонов stub-стенда не осталось
+시ростных процессов fake-xray или ocvpn-probe.
+
+Проверка свободности портов 24000+:
+  $ for port in $(seq 24000 24010); do
+      ss -tlnp 2>/dev/null | grep -q ":$port " && echo "Port $port IN USE" || echo "Port $port free"
+    done
+  Port 24000 is free
+  Port 24001 is free
+  Port 24002 is free
+  Port 24003 is free
+  Port 24004 is free
+  Port 24005 is free
+  Port 24006 is free
+  Port 24007 is free
+  Port 24008 is free
+  Port 24009 is free
+  Port 24010 is free
+
+Результат: PASS — все порты 24000-24010 свободны.
+
+Примечание: порты 24000+ используются аллокатором портов
+(internal/ports/allocator.go, базовый порт 24000, атомарный инкремент).
+После завершения всех xray-процессов порты освобождаются.

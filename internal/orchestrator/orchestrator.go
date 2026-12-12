@@ -116,8 +116,8 @@ func RunDetailed(ctx context.Context, cfg Config, deps Deps) ([]Outcome, error) 
 }
 
 // Run выполняет одну (или две при 0 валидных) волну проб и возвращает URI
-// только валидных нод (ClassOK). При 0 валидных — возвращает nil и ошибку;
-// при 1..n−1 — срез и ErrPartial.
+// только валидных нод (ClassOK), ограниченных N. При 0 валидных — возвращает
+// nil и ошибку; при 1..n−1 — срез и ErrPartial.
 func Run(ctx context.Context, cfg Config, deps Deps) ([]string, error) {
 	outcomes, err := RunDetailed(ctx, cfg, deps)
 	if err != nil && !errors.Is(err, ErrPartial) {
@@ -127,6 +127,9 @@ func Run(ctx context.Context, cfg Config, deps Deps) ([]string, error) {
 	for _, o := range outcomes {
 		if o.Class == probe.ClassOK {
 			uris = append(uris, o.URI)
+			if len(uris) >= cfg.N {
+				break
+			}
 		}
 	}
 	return uris, err

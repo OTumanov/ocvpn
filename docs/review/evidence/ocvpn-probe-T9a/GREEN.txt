@@ -37,7 +37,7 @@ internal/xray/manager.go:
 - Добавлено поле Process.SocksPort int (экспортировано)
 
 cmd/ocvpn-probe/main.go:
-- Run(ctx, cfg Config, deps Deps) с инжектируемыми зависимостями через package-vars
+- Run(ctx, cfg Config, deps Deps) ([]string, error) с инжектируемыми зависимостями через package-vars
 - Чтение --subs, обрезка пустых строк
 - Тёплый старт: --validate + кэш свежий с ≥ n outbound'ов → nodes.json, exit 0
 - Оркестратор: ports.New(24000).Next, convert.Convert, xray.Start, probe.Probe
@@ -57,7 +57,6 @@ TestRunWarmStartOutputWriteError, TestRunOutputWriteError,
 TestRunConvertErrorInCacheWrite, TestReadSubsFromFileError,
 TestMainDepsConvertError, TestMainDepsStartError
 
-Не троганы: internal/convert, internal/ports, internal/probe,
-internal/orchestrator, internal/output, internal/cache, internal/report,
-internal/quarantine. ocvpn / systemctl / iptables / xray не запускались;
-сети нет.
+Не троганы: internal/convert, internal/ports, internal/xray,
+internal/probe, internal/orchestrator, internal/output, internal/cache,
+internal/report, internal/quarantine. ocvpn / systemctl / iptables / xray не запускались; сети нет.

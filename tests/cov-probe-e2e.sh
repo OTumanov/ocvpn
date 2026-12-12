@@ -5,6 +5,10 @@
 # 3 (частичный успех), report.json с причинами.
 set -uo pipefail
 
+# coverage.sh запускает cov-*.sh под BASH_ENV-трейсом ocvpn.sh; e2e гоняет Go-бинарь
+# и не должен наследовать трейс (иначе дочерний bash-конвертер ломается).
+unset BASH_ENV OCVPN_TRACE_FILE
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 

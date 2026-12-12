@@ -1,0 +1,35 @@
+T12 — Gate (ub-mode-gate.sh)
+
+Команда: bash scripts/ub-mode-gate.sh
+Время: 2026-12-12
+Вердикт: rc=0, OK
+
+Полный вывод:
+
+ub-mode-gate: evidence OK (27 исходников)
+ub-mode-gate: Go-файлы изменены: 22 шт. — требуются Go-блоки в tools.txt
+ub-mode-gate: bash duplicates…
+ub-mode-gate: bash targeted mutants…
+ub-mode-gate: полный tests/run.sh…
+ub-mode-gate: покрытие tests/coverage.sh…
+ub-mode-gate: coverage 95.4% (порог 95.0%), FAIL=0 (порог 0)
+ub-mode-gate: OK — можно завершать задачу
+
+Проверки гейта:
+
+1. .metrics/ub-mode.json — evidence OK (27 исходников, команды crapper/dryer/mutator,
+   создан после всех модификаций файлов, пороги соблюдены).
+2. .metrics/tools.txt — все блоки присутствуют:
+   - ## crapper — запущен, CRAP значения N/A, новых функций выше порога нет.
+   - ## dryer — запущен, дубликаты в тестовых файлах (pre-existing).
+   - ## mutator — запущен, выживших мутантов нет.
+   - ## gofmt — чисто (Go-файлы изменены, блок требуется и присутствует).
+   - ## go vet — OK (все пакеты).
+   - ## go test -race -coverprofile — PASS (все 11 пакетов).
+   - ## go tool cover -func — покрытие: cmd 91.4%, internal/* 100%.
+3. bash duplicates — нет дубликатов >= 0.8 (scripts/bash-dups.py).
+4. bash targeted mutants — нет выживших мутантов (scripts/bash-mutants.sh).
+5. tests/run.sh — ВСЕ БАТЧИ: OK (functional + coverage, rc=0).
+6. tests/coverage.sh — coverage 95.4% >= 95.0%, FAIL=0 <= 0.
+
+Gate rc=0 — можно завершать задачу.

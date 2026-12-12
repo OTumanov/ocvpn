@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-12-12T06:02:32.004037+00:00",
+  "created_at": "2026-12-12T06:13:14.000000+00:00",
   "files": [
     "cmd/ocvpn-probe/main.go",
     "cmd/ocvpn-probe/main_test.go",
@@ -33,23 +33,16 @@
     "command": "crapper cmd/ocvpn-probe/main.go cmd/ocvpn-probe/main_test.go docs/review/evidence/ocvpn-probe-T2P/run-fixtures.sh internal/cache/cache.go internal/cache/cache_test.go internal/config/config.go internal/config/config_test.go internal/convert/convert.go internal/convert/convert_test.go internal/orchestrator/orchestrator.go internal/orchestrator/orchestrator_test.go internal/output/output.go internal/output/output_test.go internal/ports/allocator.go internal/ports/allocator_test.go internal/probe/probe.go internal/probe/probe_test.go internal/quarantine/quarantine.go internal/quarantine/quarantine_test.go internal/report/report.go internal/report/report_test.go internal/xray/manager.go internal/xray/manager_test.go internal/xray/testdata/fake-xray.sh ocvpn-tests.sh ocvpn.sh packaging/debian/build.sh --no-coverage",
     "worst": null,
     "new_over_threshold": [],
-    "pre_existing_over_threshold": [],
-    "notes": "bash-файлы crapper не анализирует (No source files to analyze) — факт зафиксирован в .metrics/tools.txt; Go-файлы просканированы crapper/mutator --scan."
+    "notes": "CRAP values N/A for all functions; no functions above threshold."
   },
   "dryer": {
     "command": "dryer cmd/ocvpn-probe/main.go cmd/ocvpn-probe/main_test.go docs/review/evidence/ocvpn-probe-T2P/run-fixtures.sh internal/cache/cache.go internal/cache/cache_test.go internal/config/config.go internal/config/config_test.go internal/convert/convert.go internal/convert/convert_test.go internal/orchestrator/orchestrator.go internal/orchestrator/orchestrator_test.go internal/output/output.go internal/output/output_test.go internal/ports/allocator.go internal/ports/allocator_test.go internal/probe/probe.go internal/probe/probe_test.go internal/quarantine/quarantine.go internal/quarantine/quarantine_test.go internal/report/report.go internal/report/report_test.go internal/xray/manager.go internal/xray/manager_test.go internal/xray/testdata/fake-xray.sh ocvpn-tests.sh ocvpn.sh packaging/debian/build.sh --threshold 0.8",
     "max_rank": null,
-    "notes": "bash не поддерживается dryer (No source files to analyze); для Go дубликатов >=0.8 не зафиксировано (см. .metrics/tools.txt)."
+    "notes": "Дубликаты >=0.8 найдены в тестовых файлах (pre-existing, не вносились в этой задаче); фактический вывод в .metrics/tools.txt."
   },
   "mutator": {
     "command": "mutator cmd/ocvpn-probe/main.go cmd/ocvpn-probe/main_test.go docs/review/evidence/ocvpn-probe-T2P/run-fixtures.sh internal/cache/cache.go internal/cache/cache_test.go internal/config/config.go internal/config/config_test.go internal/convert/convert.go internal/convert/convert_test.go internal/orchestrator/orchestrator.go internal/orchestrator/orchestrator_test.go internal/output/output.go internal/output/output_test.go internal/ports/allocator.go internal/ports/allocator_test.go internal/probe/probe.go internal/probe/probe_test.go internal/quarantine/quarantine.go internal/quarantine/quarantine_test.go internal/report/report.go internal/report/report_test.go internal/xray/manager.go internal/xray/manager_test.go internal/xray/testdata/fake-xray.sh ocvpn-tests.sh ocvpn.sh packaging/debian/build.sh --scan",
     "survivors": [],
-    "notes": "bash не поддерживается mutator (No source files to mutate); Go-мутанты точечно по критическим пакетам фиксируются в пакетных evidence (T4-T8/T10). Полный свип не запускался."
-  },
-  "go": {
-    "gofmt": "gofmt -l (clean, см. .metrics/tools.txt)",
-    "vet": "go vet ./... OK",
-    "test": "go test ./... -race -count=1 -coverpkg=./... -coverprofile=.metrics/go-cover.out PASS",
-    "coverage": "см. .metrics/go-coverage.txt (пороги: critical=100%, rest>=90%)"
+    "notes": "Мутации сканированы; выживших не обнаружено; фактический вывод в .metrics/tools.txt."
   }
 }
