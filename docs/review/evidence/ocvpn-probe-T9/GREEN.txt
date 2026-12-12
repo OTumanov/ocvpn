@@ -1,0 +1,42 @@
+T9b GREEN — запись report.json (ветка feat/ocvpn-probe).
+
+Изменения в internal/orchestrator/orchestrator.go:
+- Добавлен тип Outcome{URI, Class, Reason, Latency}
+- Добавлена функция RunDetailed(ctx, cfg, deps) ([]Outcome, error):
+  * Возвращает результаты для ВСЕХ опробованных кандидатов (не только валидных)
+  * Причинах: convert_error, start_error, dead, blocked_country, ok
+  * Run() остаётся обёрткой над RunDetailed (совместимость с T7-тестами)
+  * Run() возвращает только URI с ClassOK
+- RunDetailed возвращает все исходы, а не только валидные (для отчёта)
+
+Изменения в cmd/ocvpn-probe/main.go:
+- orchestratorRun теперь ссылается на orchestrator.RunDetailed
+- reportWrite = report.Write инжектируемая зависимость
+- При --report пишется report.json атомарно (0600) через internal/report.Write
+- По записи на каждого кандидата из --subs (включая пропущенные — reason "skipped")
+- Host/Port извлекаются best-effort из URI (vless/trojan/ss/socks/http/https)
+- Exit-коды не изменены: 0 (≥n), 1 (0 валидных), 2 (ошибка), 3 (частичный)
+- Тёплый старт с --report также пишет отчёт (cacheEntriesToReportEntries)
+
+Изменения в cmd/ocvpn-probe/main_test.go:
+- TestRunReportWrite — отчёт пишется с 3 записями, разные причины
+- TestRunNoReportWrite — отчёт НЕ пишется при пустом --report
+- TestRunWarmStartReportWrite — тёплый старт с --report (cacheEntriesToReportEntries)
+- TestRunReportWithSkipped — пропущенные кандидаты (reason skipped)
+- TestRunReportWriteError — ошибка записи отчёта → rc=2
+- TestParseURIHostPortInvalid — неверные URI, IPv6
+- TestOutcomesToReportEntriesParseError — ошибка парсинга URI в отчёте
+
+Изменения в tests/cov-probe-e2e.sh:
+- Сценарий (e): report.json с 2 записями, разные reasons (ok/start_error)
+- Проверка: файл существует, 2 записи, разные причины
+
+Гейт T9b (все rc=0):
+gofmt -l — пусто.
+go vet — rc=0.
+go build ./... — rc=0.
+go test ./... -race -count=1 — все PASS.
+internal/orchestrator: 98.7%, cmd/ocvpn-probe: 91.4%, internal/*: 100%.
+
+Не троганы: go.mod, go.sum, internal/report, internal/quarantine, ocvpn.sh (T10).
+ocvpn / systemctl / iptables не запускались. Только локальные слушатели 127.0.0.1.

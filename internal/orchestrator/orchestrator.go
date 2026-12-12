@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/OTumanov/ocvpn/internal/probe"
 )
@@ -38,6 +39,14 @@ type Deps interface {
 	Allocate() (int, error)
 }
 
+// params — внутренние параметры контроллера.
+type params struct {
+	n        int
+	jobs     int
+	limit    int
+	probeURL string
+}
+
 // Config — параметры запуска оркестратора.
 type Config struct {
 	N        int // размер пула, 3..7
@@ -46,10 +55,17 @@ type Config struct {
 	URIs     []string
 }
 
-// Run выполняет одну (или две при 0 валидных) волну проб и возвращает URI
-// валидных нод в порядке принятия. При 0 валидных — возвращает nil и ошибку;
-// при 1..n−1 — срез и ErrPartial.
-func Run(ctx context.Context, cfg Config, deps Deps) ([]string, error) {
+// Outcome — результат пробы одного кандидата.
+type Outcome struct {
+	URI     string
+	Class   probe.Class
+	Reason  string
+	Latency time.Duration
+}
+
+// RunDetailed выполняет одну (или две при 0 валидных) волну проб и возвращает
+// результаты для каждого кандидата в порядке принятия.
+func RunDetailed(ctx context.Context, cfg Config, deps Deps) ([]Outcome, error) {
 	if cfg.N <= 0 {
 		return nil, errors.New("n must be > 0")
 	}
@@ -75,10 +91,12 @@ func Run(ctx context.Context, cfg Config, deps Deps) ([]string, error) {
 	c.runWave(cfg.URIs[:limit])
 
 	if len(c.results) >= cfg.N {
-		return c.results[:cfg.N], nil
+		outcomes := c.outcomes()
+		return outcomes, nil
 	}
 	if len(c.results) > 0 {
-		return c.results, ErrPartial
+		outcomes := c.outcomes()
+		return outcomes, ErrPartial
 	}
 
 	// 0 валидных — одна повторная волна по остатку.
@@ -87,45 +105,67 @@ func Run(ctx context.Context, cfg Config, deps Deps) ([]string, error) {
 	c2.runWave(cfg.URIs[limit:])
 
 	if len(c2.results) >= cfg.N {
-		return c2.results[:cfg.N], nil
+		outcomes := c2.outcomes()
+		return outcomes, nil
 	}
 	if len(c2.results) > 0 {
-		return c2.results, ErrPartial
+		outcomes := c2.outcomes()
+		return outcomes, ErrPartial
 	}
 	return nil, ErrNoValid
 }
 
-type params struct {
-	n        int
-	jobs     int
-	limit    int
-	probeURL string
+// Run выполняет одну (или две при 0 валидных) волну проб и возвращает URI
+// только валидных нод (ClassOK). При 0 валидных — возвращает nil и ошибку;
+// при 1..n−1 — срез и ErrPartial.
+func Run(ctx context.Context, cfg Config, deps Deps) ([]string, error) {
+	outcomes, err := RunDetailed(ctx, cfg, deps)
+	if err != nil && !errors.Is(err, ErrPartial) {
+		return nil, err
+	}
+	var uris []string
+	for _, o := range outcomes {
+		if o.Class == probe.ClassOK {
+			uris = append(uris, o.URI)
+		}
+	}
+	return uris, err
+}
+
+// outcomeRecord — внутреннее представление результата пробы.
+type outcomeRecord struct {
+	uri     string
+	class   probe.Class
+	reason  string
+	latency time.Duration
 }
 
 type controller struct {
-	deps     Deps
-	n        int
-	jobs     int
-	probeURL string
-	ctx      context.Context
-	cancel   context.CancelFunc
-	done     chan struct{}
-	mu       sync.Mutex
-	results  []string
-	stops    []func() // stop-функции запущенных xray, для гарантированной уборки
+	deps           Deps
+	n              int
+	jobs           int
+	probeURL       string
+	ctx            context.Context
+	cancel         context.CancelFunc
+	done           chan struct{}
+	mu             sync.Mutex
+	results        []string        // URI валидных нод в порядке принятия
+	outcomeRecords []outcomeRecord // результаты всех проб
+	stops          []func()        // stop-функции запущенных xray, для гарантированной уборки
 }
 
 func newController(deps Deps, p params, parent context.Context) *controller {
 	ctx, cancel := context.WithCancel(parent)
 	return &controller{
-		deps:     deps,
-		n:        p.n,
-		jobs:     p.jobs,
-		probeURL: p.probeURL,
-		ctx:      ctx,
-		cancel:   cancel,
-		done:     make(chan struct{}),
-		results:  make([]string, 0, p.n),
+		deps:           deps,
+		n:              p.n,
+		jobs:           p.jobs,
+		probeURL:       p.probeURL,
+		ctx:            ctx,
+		cancel:         cancel,
+		done:           make(chan struct{}),
+		results:        make([]string, 0, p.n),
+		outcomeRecords: make([]outcomeRecord, 0, p.n),
 	}
 }
 
@@ -158,22 +198,34 @@ func (c *controller) probeOne(uri string) {
 
 	socksPort, err := c.deps.Allocate()
 	if err != nil {
+		c.mu.Lock()
+		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "allocate_error"})
+		c.mu.Unlock()
 		return
 	}
 
 	configJSON, err := c.deps.Convert(c.ctx, uri)
 	if err != nil {
 		// convert_error — пропуск с причиной, не падение.
+		c.mu.Lock()
+		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "convert_error"})
+		c.mu.Unlock()
 		return
 	}
 
 	configPath, err := writeTempConfig(configJSON, socksPort)
 	if err != nil {
+		c.mu.Lock()
+		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "convert_error"})
+		c.mu.Unlock()
 		return
 	}
 
 	socksPort, stop, err := c.deps.Start(c.ctx, configPath)
 	if err != nil {
+		c.mu.Lock()
+		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "start_error"})
+		c.mu.Unlock()
 		return
 	}
 	// Если между Start и регистрацией stop уже отменили контекст —
@@ -192,21 +244,43 @@ func (c *controller) probeOne(uri string) {
 
 	res, err := c.deps.Probe(c.ctx, socksAddr, c.probeURL)
 	if err != nil {
+		c.mu.Lock()
+		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "dead"})
+		c.mu.Unlock()
 		return
 	}
 
 	c.mu.Lock()
 	shouldStop := false
-	if res.Class == probe.ClassOK && len(c.results) < c.n {
-		c.results = append(c.results, uri)
-		if len(c.results) >= c.n {
-			shouldStop = true
+	switch res.Class {
+	case probe.ClassOK:
+		if len(c.results) < c.n {
+			c.results = append(c.results, uri)
+			if len(c.results) >= c.n {
+				shouldStop = true
+			}
 		}
+		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: res.Class, reason: "ok", latency: res.Latency})
+	case probe.ClassBlockedCountry:
+		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassBlockedCountry, reason: "blocked_country", latency: res.Latency})
+	default:
+		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "dead", latency: res.Latency})
 	}
 	c.mu.Unlock()
 	if shouldStop {
 		c.stopAll()
 	}
+}
+
+// outcomes возвращает все результаты в порядке принятия.
+func (c *controller) outcomes() []Outcome {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	outcomes := make([]Outcome, len(c.outcomeRecords))
+	for i, o := range c.outcomeRecords {
+		outcomes[i] = Outcome{URI: o.uri, Class: o.class, Reason: o.reason, Latency: o.latency}
+	}
+	return outcomes
 }
 
 // stopAll отменяет контекст и вызывает stop() у всех запущенных xray.

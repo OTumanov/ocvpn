@@ -1,6 +1,6 @@
 // ocvpn-probe — отбор живых нод для balanced-пула opencode VPN.
-// T1/T9a: разбор CLI, тёплый старт из кэша, прогон через оркестратор,
-// запись nodes.json и кэша.
+// T1/T9a/T9b: разбор CLI, тёплый старт из кэша, прогон через оркестратор,
+// запись nodes.json и кэша, запись report.json.
 package main
 
 import (
@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/OTumanov/ocvpn/internal/output"
 	"github.com/OTumanov/ocvpn/internal/ports"
 	"github.com/OTumanov/ocvpn/internal/probe"
+	"github.com/OTumanov/ocvpn/internal/report"
 	"github.com/OTumanov/ocvpn/internal/xray"
 )
 
@@ -34,7 +37,8 @@ var (
 	cacheReadFresh  = cacheReadFreshReal
 	cacheWriteEntry = cacheWriteEntryReal
 	outputWrite     = output.Write
-	orchestratorRun = orchestrator.Run
+	reportWrite     = report.Write
+	orchestratorRun = orchestrator.RunDetailed
 	convertConvert  = convert.Convert
 	osGetenv        = os.Getenv
 	nowFunc         = time.Now
@@ -105,6 +109,12 @@ func run(args []string) int {
 				fmt.Fprintf(os.Stderr, "ocvpn-probe: write nodes.json: %v\n", err)
 				return 2
 			}
+			if cfg.ReportPath != "" {
+				if err := reportWrite(cfg.ReportPath, cacheEntriesToReportEntries(outs)); err != nil {
+					fmt.Fprintf(os.Stderr, "ocvpn-probe: write report.json: %v\n", err)
+					return 2
+				}
+			}
 			return 0
 		}
 	}
@@ -114,28 +124,35 @@ func run(args []string) int {
 	alloc := ports.New(24000)
 	d := &mainDeps{script: cfg.Script, startup: cfg.Startup, alloc: alloc}
 
-	valid, err := orchestratorRun(ctx, orchestrator.Config{
+	outcomes, err := orchestratorRun(ctx, orchestrator.Config{
 		N:        cfg.N,
 		Jobs:     cfg.Jobs,
 		ProbeURL: cfg.ProbeURL,
 		URIs:     uris,
 	}, d)
-	// 0 валидных → exit 1 (контракт: nodes.json = []).
-	if errors.Is(err, orchestrator.ErrNoValid) || (err == nil && len(valid) == 0) {
-		if cfg.OutPath != "" {
-			_ = outputWrite(cfg.OutPath, nil, cfg.Prefix)
+	// Обработка ошибок оркестратора.
+	isPartial := false
+	isNoValid := false
+	if err != nil {
+		if errors.Is(err, orchestrator.ErrPartial) {
+			isPartial = true
+		} else if errors.Is(err, orchestrator.ErrNoValid) {
+			isNoValid = true
+		} else {
+			fmt.Fprintf(os.Stderr, "ocvpn-probe: %v\n", err)
+			return 2 // прочая ошибка
 		}
-		return 1
 	}
-	// Не-Частичная ошибка → rc=2.
-	if err != nil && !errors.Is(err, orchestrator.ErrPartial) {
-		fmt.Fprintf(os.Stderr, "ocvpn-probe: %v\n", err)
-		return 2
-	}
+
 	// Конвертируем принятые URI ещё раз и записываем nodes.json.
-	outs := make([]convert.Outbound, 0, len(valid))
-	for _, uri := range valid {
-		out, err := convertConvert(ctx, cfg.Script, uri)
+	var outs []convert.Outbound
+	validCount := 0
+	for _, o := range outcomes {
+		if o.Class != probe.ClassOK {
+			continue
+		}
+		validCount++
+		out, err := convertConvert(ctx, cfg.Script, o.URI)
 		if err != nil {
 			continue // битый URI — пропускаем
 		}
@@ -150,14 +167,17 @@ func run(args []string) int {
 	// Запись в кэш (если не отключена).
 	if osGetenv("OCVPN_CACHE") != "0" && cfg.CachePath != "" {
 		ts := nowFunc().Unix()
-		for _, uri := range valid {
-			out, err := convertConvert(ctx, cfg.Script, uri)
+		for _, o := range outcomes {
+			if o.Class != probe.ClassOK {
+				continue
+			}
+			out, err := convertConvert(ctx, cfg.Script, o.URI)
 			if err != nil {
 				continue
 			}
 			host, port, _ := extractHostPort(out.Raw)
 			_ = cacheWriteEntry(cfg.CachePath, cacheVersion, cache.Entry{
-				URI:      uri,
+				URI:      o.URI,
 				Host:     host,
 				Port:     port,
 				TS:       ts,
@@ -167,8 +187,41 @@ func run(args []string) int {
 		}
 	}
 
+	// Запись report.json (если запрошен).
+	if cfg.ReportPath != "" {
+		entries := outcomesToReportEntries(outcomes)
+		// Добавляем пропущенные кандидаты (не опробованы из-за ранней остановки)
+		probed := make(map[string]bool, len(outcomes))
+		for _, o := range outcomes {
+			probed[o.URI] = true
+		}
+		for _, uri := range uris {
+			if !probed[uri] {
+				h, p, _ := parseURIHostPort(uri)
+				entries = append(entries, report.Entry{
+					URI:       uri,
+					Host:      h,
+					Port:      p,
+					Class:     report.Class(probe.ClassDead),
+					LatencyMS: 0,
+					Reason:    "skipped",
+				})
+			}
+		}
+		if err := reportWrite(cfg.ReportPath, entries); err != nil {
+			fmt.Fprintf(os.Stderr, "ocvpn-probe: write report.json: %v\n", err)
+			return 2
+		}
+	}
+
 	// Exit-код.
-	if len(valid) >= cfg.N {
+	if isPartial {
+		return 3
+	}
+	if isNoValid || validCount == 0 {
+		return 1
+	}
+	if validCount >= cfg.N {
 		return 0
 	}
 	return 3
@@ -221,3 +274,81 @@ func extractHostPort(raw json.RawMessage) (string, int, error) {
 
 // ensure mainDeps implements orchestrator.Deps.
 var _ orchestrator.Deps = (*mainDeps)(nil)
+
+// outcomesToReportEntries преобразует результаты пробы в записи отчёта.
+func outcomesToReportEntries(outcomes []orchestrator.Outcome) []report.Entry {
+	entries := make([]report.Entry, len(outcomes))
+	for i, o := range outcomes {
+		e := report.Entry{
+			URI:       o.URI,
+			Host:      "",
+			Port:      0,
+			Class:     report.Class(o.Class),
+			LatencyMS: int(o.Latency.Milliseconds()),
+			Reason:    o.Reason,
+		}
+		// Извлекаем host:port из URI, если возможно.
+		if h, p, err := parseURIHostPort(o.URI); err == nil {
+			e.Host = h
+			e.Port = p
+		}
+		entries[i] = e
+	}
+	return entries
+}
+
+// cacheEntriesToReportEntries преобразует кэшированные outbound'ы в записи отчёта
+// (используется при тёплом старте).
+func cacheEntriesToReportEntries(outs []convert.Outbound) []report.Entry {
+	entries := make([]report.Entry, len(outs))
+	for i, out := range outs {
+		host, port, _ := extractHostPort(out.Raw)
+		entries[i] = report.Entry{
+			URI:       "",
+			Host:      host,
+			Port:      port,
+			Class:     report.Class(probe.ClassOK),
+			LatencyMS: 0,
+			Reason:    "ok",
+		}
+	}
+	return entries
+}
+
+// parseURIHostPort извлекает хост и порт из URI.
+// Поддерживает vmess, vless, trojan, ss, http, https, socks, socks5.
+func parseURIHostPort(uri string) (string, int, error) {
+	// Простая парсинг: схема://[user@]host:port?params#tag
+	idx := strings.Index(uri, "://")
+	if idx < 0 {
+		return "", 0, fmt.Errorf("неверный URI: %s", uri)
+	}
+	rest := uri[idx+3:]
+
+	// Убираем путь (/path)
+	if idx := strings.Index(rest, "/"); idx >= 0 {
+		rest = rest[:idx]
+	}
+	// Убираем фрагмент (#...)
+	if idx := strings.Index(rest, "#"); idx >= 0 {
+		rest = rest[:idx]
+	}
+	// Убираем параметры (?...)
+	if idx := strings.Index(rest, "?"); idx >= 0 {
+		rest = rest[:idx]
+	}
+	// Убираем credentials (user:password@)
+	if idx := strings.LastIndex(rest, "@"); idx >= 0 {
+		rest = rest[idx+1:]
+	}
+	// Теперь host:port или [ipv6]:port
+	host, portStr, err := net.SplitHostPort(rest)
+	if err != nil {
+		return "", 0, err
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return "", 0, err
+	}
+	return host, port, nil
+}

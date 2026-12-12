@@ -15,6 +15,7 @@ import (
 	"github.com/OTumanov/ocvpn/internal/orchestrator"
 	"github.com/OTumanov/ocvpn/internal/ports"
 	"github.com/OTumanov/ocvpn/internal/probe"
+	"github.com/OTumanov/ocvpn/internal/report"
 	"github.com/OTumanov/ocvpn/internal/xray"
 )
 
@@ -31,21 +32,23 @@ func testOutbound(tag string) convert.Outbound {
 }
 
 type depOverrides struct {
-	origOrchestratorRun func(context.Context, orchestrator.Config, orchestrator.Deps) ([]string, error)
+	origOrchestratorRun func(context.Context, orchestrator.Config, orchestrator.Deps) ([]orchestrator.Outcome, error)
 	origOutputWrite     func(string, []convert.Outbound, string) error
 	origCacheReadFresh  func(string, string, time.Duration) ([]convert.Outbound, error)
 	origCacheWriteEntry func(string, string, cache.Entry) error
 	origReadSubsFile    func(string) ([]string, error)
 	origConvertConvert  func(context.Context, string, string) (convert.Outbound, error)
+	origReportWrite     func(string, []report.Entry) error
 }
 
 func withDeps(t *testing.T,
-	orchestratorRunFunc func(context.Context, orchestrator.Config, orchestrator.Deps) ([]string, error),
+	orchestratorRunFunc func(context.Context, orchestrator.Config, orchestrator.Deps) ([]orchestrator.Outcome, error),
 	outputWriteFunc func(string, []convert.Outbound, string) error,
 	cacheReadFreshFunc func(string, string, time.Duration) ([]convert.Outbound, error),
 	cacheWriteEntryFunc func(string, string, cache.Entry) error,
 	readSubsFileFunc func(string) ([]string, error),
 	convertConvertFunc func(context.Context, string, string) (convert.Outbound, error),
+	reportWriteFunc func(string, []report.Entry) error,
 ) depOverrides {
 	d := depOverrides{
 		origOrchestratorRun: orchestratorRun,
@@ -54,6 +57,7 @@ func withDeps(t *testing.T,
 		origCacheWriteEntry: cacheWriteEntry,
 		origReadSubsFile:    readSubsFile,
 		origConvertConvert:  convertConvert,
+		origReportWrite:     reportWrite,
 	}
 	if orchestratorRunFunc != nil {
 		orchestratorRun = orchestratorRunFunc
@@ -73,6 +77,9 @@ func withDeps(t *testing.T,
 	if convertConvertFunc != nil {
 		convertConvert = convertConvertFunc
 	}
+	if reportWriteFunc != nil {
+		reportWrite = reportWriteFunc
+	}
 	t.Cleanup(func() {
 		orchestratorRun = d.origOrchestratorRun
 		outputWrite = d.origOutputWrite
@@ -80,6 +87,7 @@ func withDeps(t *testing.T,
 		cacheWriteEntry = d.origCacheWriteEntry
 		readSubsFile = d.origReadSubsFile
 		convertConvert = d.origConvertConvert
+		reportWrite = d.origReportWrite
 	})
 	return d
 }
@@ -100,8 +108,8 @@ func TestRunHappyPath(t *testing.T) {
 	var cacheWrites int
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
-			return []string{"uri-1", "uri-2", "uri-3"}, nil
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{{URI: "uri-1", Class: probe.ClassOK}, {URI: "uri-2", Class: probe.ClassOK}, {URI: "uri-3", Class: probe.ClassOK}}, nil
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			writtenPrefix = prefix
@@ -117,6 +125,7 @@ func TestRunHappyPath(t *testing.T) {
 		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
 			return testOutbound(uri), nil
 		},
+		nil,
 	)
 
 	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
@@ -134,13 +143,90 @@ func TestRunHappyPath(t *testing.T) {
 	}
 }
 
+func TestRunReportWrite(t *testing.T) {
+	subs := validArgs(t)
+	var reportEntries []report.Entry
+
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{
+				{URI: "uri-1", Class: probe.ClassOK, Reason: "ok"},
+				{URI: "uri-2", Class: probe.ClassDead, Reason: "dead"},
+				{URI: "uri-3", Class: probe.ClassBlockedCountry, Reason: "blocked_country"},
+			}, nil
+		},
+		func(path string, outs []convert.Outbound, prefix string) error {
+			return nil
+		},
+		nil,
+		nil,
+		nil,
+		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
+			return testOutbound(uri), nil
+		},
+		func(path string, entries []report.Entry) error {
+			reportEntries = entries
+			return nil
+		},
+	)
+
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3", "--report", "report.json"})
+	if code != 3 {
+		t.Fatalf("run() = %d, want 3", code)
+	}
+	if len(reportEntries) != 3 {
+		t.Fatalf("len(reportEntries) = %d, want 3", len(reportEntries))
+	}
+	if reportEntries[0].URI != "uri-1" || reportEntries[0].Reason != "ok" {
+		t.Errorf("report[0] = %+v, want URI=uri-1 reason=ok", reportEntries[0])
+	}
+	if reportEntries[1].URI != "uri-2" || reportEntries[1].Reason != "dead" {
+		t.Errorf("report[1] = %+v, want URI=uri-2 reason=dead", reportEntries[1])
+	}
+	if reportEntries[2].URI != "uri-3" || reportEntries[2].Reason != "blocked_country" {
+		t.Errorf("report[2] = %+v, want URI=uri-3 reason=blocked_country", reportEntries[2])
+	}
+}
+
+func TestRunNoReportWrite(t *testing.T) {
+	subs := validArgs(t)
+	var reportCalled bool
+
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{{URI: "uri-1", Class: probe.ClassOK}, {URI: "uri-2", Class: probe.ClassOK}, {URI: "uri-3", Class: probe.ClassOK}}, nil
+		},
+		func(path string, outs []convert.Outbound, prefix string) error {
+			return nil
+		},
+		nil,
+		nil,
+		nil,
+		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
+			return testOutbound(uri), nil
+		},
+		func(path string, entries []report.Entry) error {
+			reportCalled = true
+			return nil
+		},
+	)
+
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0", code)
+	}
+	if reportCalled {
+		t.Error("report.Write should not be called when --report is empty")
+	}
+}
+
 func TestRunWarmStart(t *testing.T) {
 	subs := validArgs(t)
 	var orchestratorCalled bool
 	var writtenOuts []convert.Outbound
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
 			orchestratorCalled = true
 			return nil, nil
 		},
@@ -152,6 +238,7 @@ func TestRunWarmStart(t *testing.T) {
 			// Кэш содержит 3 валидных outbound'а, n=2 → тёплый старт
 			return []convert.Outbound{testOutbound("a"), testOutbound("b"), testOutbound("c")}, nil
 		},
+		nil,
 		nil,
 		nil,
 		nil,
@@ -173,12 +260,13 @@ func TestRunPartialExit3(t *testing.T) {
 	subs := validArgs(t)
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
-			return []string{"uri-1"}, orchestrator.ErrPartial
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{{URI: "uri-1"}}, orchestrator.ErrPartial
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return nil
 		},
+		nil,
 		nil,
 		nil,
 		nil,
@@ -195,12 +283,13 @@ func TestRunZeroExit1(t *testing.T) {
 	subs := validArgs(t)
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
-			return []string{}, nil
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{}, nil
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return nil
 		},
+		nil,
 		nil,
 		nil,
 		nil,
@@ -220,6 +309,7 @@ func TestRunBadSubsExit2(t *testing.T) {
 			return nil, os.ErrNotExist
 		},
 		nil,
+		nil,
 	)
 
 	code := run([]string{"--subs", "/nonexistent", "--out", "nodes.json", "--n", "3"})
@@ -236,8 +326,8 @@ func TestRunOCVPNCacheDisabled(t *testing.T) {
 	var cacheWrites int
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
-			return []string{"uri-1", "uri-2", "uri-3"}, nil
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{{URI: "uri-1", Class: probe.ClassOK}, {URI: "uri-2", Class: probe.ClassOK}, {URI: "uri-3", Class: probe.ClassOK}}, nil
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return nil
@@ -247,6 +337,7 @@ func TestRunOCVPNCacheDisabled(t *testing.T) {
 			cacheWrites++
 			return nil
 		},
+		nil,
 		nil,
 		nil,
 	)
@@ -265,9 +356,9 @@ func TestRunWarmStartNotEnough(t *testing.T) {
 	var orchestratorCalled bool
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
 			orchestratorCalled = true
-			return []string{"uri-1"}, nil
+			return []orchestrator.Outcome{{URI: "uri-1", Class: probe.ClassOK}}, nil
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return nil
@@ -276,6 +367,7 @@ func TestRunWarmStartNotEnough(t *testing.T) {
 			// Кэш содержит только 1 outbound, n=3 → недостаточно для тёплого старта
 			return []convert.Outbound{testOutbound("a")}, nil
 		},
+		nil,
 		nil,
 		nil,
 		nil,
@@ -297,8 +389,8 @@ func TestRunRealCacheWrite(t *testing.T) {
 	var cacheWrites int
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
-			return []string{"uri-1", "uri-2", "uri-3"}, nil
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{{URI: "uri-1", Class: probe.ClassOK}, {URI: "uri-2", Class: probe.ClassOK}, {URI: "uri-3", Class: probe.ClassOK}}, nil
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return nil
@@ -314,6 +406,7 @@ func TestRunRealCacheWrite(t *testing.T) {
 		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
 			return testOutbound(uri), nil
 		},
+		nil,
 	)
 
 	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3", "--cache", cachePath})
@@ -347,9 +440,9 @@ func TestRunRealCacheReadFresh(t *testing.T) {
 	}
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
 			// Оркестратор вернёт недостаточно валидных, но тёплый старт должен сработать primero
-			return []string{"uri-1"}, nil
+			return []orchestrator.Outcome{{URI: "uri-1"}}, nil
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			if len(outs) != 3 {
@@ -358,6 +451,7 @@ func TestRunRealCacheReadFresh(t *testing.T) {
 			return nil
 		},
 		// cacheReadFresh NOT faked → uses real cacheReadFreshReal
+		nil,
 		nil,
 		nil,
 		nil,
@@ -376,8 +470,8 @@ func TestRunRealCacheWriteEntry(t *testing.T) {
 	cachePath := filepath.Join(dir, "cache.ndjson")
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
-			return []string{"uri-1", "uri-2", "uri-3"}, nil
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{{URI: "uri-1", Class: probe.ClassOK}, {URI: "uri-2", Class: probe.ClassOK}, {URI: "uri-3", Class: probe.ClassOK}}, nil
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return nil
@@ -388,6 +482,7 @@ func TestRunRealCacheWriteEntry(t *testing.T) {
 		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
 			return testOutbound(uri), nil
 		},
+		nil,
 	)
 
 	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3", "--cache", cachePath})
@@ -429,6 +524,7 @@ func TestRunWarmStartOutputWriteError(t *testing.T) {
 			return []convert.Outbound{testOutbound("a"), testOutbound("b"), testOutbound("c")}, nil
 		},
 		nil, nil, nil,
+		nil,
 	)
 
 	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "2", "--validate"})
@@ -441,8 +537,8 @@ func TestRunOutputWriteError(t *testing.T) {
 	subs := validArgs(t)
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
-			return []string{"uri-1", "uri-2", "uri-3"}, nil
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{{URI: "uri-1", Class: probe.ClassOK}, {URI: "uri-2", Class: probe.ClassOK}, {URI: "uri-3", Class: probe.ClassOK}}, nil
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return errors.New("write failed")
@@ -451,6 +547,7 @@ func TestRunOutputWriteError(t *testing.T) {
 		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
 			return testOutbound(uri), nil
 		},
+		nil,
 	)
 
 	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
@@ -463,8 +560,8 @@ func TestRunConvertErrorInCacheWrite(t *testing.T) {
 	subs := validArgs(t)
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
-			return []string{"uri-1", "uri-2", "uri-3"}, nil
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{{URI: "uri-1", Class: probe.ClassOK}, {URI: "uri-2", Class: probe.ClassOK}, {URI: "uri-3", Class: probe.ClassOK}}, nil
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return nil
@@ -475,6 +572,7 @@ func TestRunConvertErrorInCacheWrite(t *testing.T) {
 		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
 			return convert.Outbound{}, errors.New("convert error")
 		},
+		nil,
 	)
 
 	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
@@ -487,10 +585,11 @@ func TestRunOrchestratorError(t *testing.T) {
 	subs := validArgs(t)
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
 			return nil, context.Canceled
 		},
 		nil, nil, nil, nil, nil,
+		nil,
 	)
 
 	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
@@ -504,8 +603,8 @@ func TestRunConvertConvertError(t *testing.T) {
 	var writtenOuts []convert.Outbound
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
-			return []string{"uri-1", "uri-2"}, nil
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{{URI: "uri-1", Class: probe.ClassOK}, {URI: "uri-2", Class: probe.ClassOK}}, nil
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			writtenOuts = outs
@@ -517,6 +616,7 @@ func TestRunConvertConvertError(t *testing.T) {
 		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
 			return convert.Outbound{}, errors.New("convert failed")
 		},
+		nil,
 	)
 
 	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
@@ -551,8 +651,8 @@ func TestRunNoCachePath(t *testing.T) {
 	subs := validArgs(t)
 
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
-			return []string{"uri-1", "uri-2", "uri-3"}, nil
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{{URI: "uri-1", Class: probe.ClassOK}, {URI: "uri-2", Class: probe.ClassOK}, {URI: "uri-3", Class: probe.ClassOK}}, nil
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return nil
@@ -561,6 +661,7 @@ func TestRunNoCachePath(t *testing.T) {
 		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
 			return testOutbound(uri), nil
 		},
+		nil,
 	)
 
 	// Unset HOME so cfg.CachePath is empty
@@ -693,7 +794,7 @@ func TestRunNoValidSentinel(t *testing.T) {
 	subs := validArgs(t)
 	wrote := false
 	withDeps(t,
-		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
 			return nil, orchestrator.ErrNoValid
 		},
 		func(path string, outs []convert.Outbound, prefix string) error {
@@ -704,6 +805,7 @@ func TestRunNoValidSentinel(t *testing.T) {
 			return nil
 		},
 		nil, nil, nil, nil,
+		nil,
 	)
 	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
 	if code != 1 {
@@ -732,5 +834,148 @@ func TestRunWarmStartWriteError(t *testing.T) {
 	outputWrite = func(string, []convert.Outbound, string) error { return errors.New("write fail") }
 	if code := run([]string{"--subs", "x", "--out", "o", "--n", "3", "--validate"}); code != 2 {
 		t.Fatalf("run() = %d, want 2", code)
+	}
+}
+
+func TestRunWarmStartReportWrite(t *testing.T) {
+	subs := validArgs(t)
+	var reportEntries []report.Entry
+
+	withDeps(t,
+		nil, // orchestratorRun NOT called (warm start)
+		func(path string, outs []convert.Outbound, prefix string) error {
+			return nil
+		},
+		func(path string, v string, ttl time.Duration) ([]convert.Outbound, error) {
+			return []convert.Outbound{testOutbound("a"), testOutbound("b"), testOutbound("c")}, nil
+		},
+		nil, nil, nil,
+		func(path string, entries []report.Entry) error {
+			reportEntries = entries
+			return nil
+		},
+	)
+
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3", "--validate", "--report", "report.json"})
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0", code)
+	}
+	if len(reportEntries) != 3 {
+		t.Fatalf("len(reportEntries) = %d, want 3", len(reportEntries))
+	}
+	for i, e := range reportEntries {
+		if e.Reason != "ok" {
+			t.Errorf("report[%d].reason = %q, want %q", i, e.Reason, "ok")
+		}
+	}
+}
+
+func TestParseURIHostPortInvalid(t *testing.T) {
+	// No scheme
+	if _, _, err := parseURIHostPort("not-a-uri"); err == nil {
+		t.Error("expected error for URI without scheme")
+	}
+	// No port
+	if _, _, err := parseURIHostPort("http://example.com"); err == nil {
+		t.Error("expected error for URI without port")
+	}
+	// Invalid port
+	if _, _, err := parseURIHostPort("http://example.com:notaport"); err == nil {
+		t.Error("expected error for URI with invalid port")
+	}
+	// IPv6
+	h, p, err := parseURIHostPort("http://[::1]:443/path")
+	if err != nil {
+		t.Fatalf("unexpected error for IPv6 URI: %v", err)
+	}
+	if h != "::1" || p != 443 {
+		t.Errorf("IPv6 parse: host=%q port=%d, want [::1] 443", h, p)
+	}
+}
+
+func TestRunReportWithSkipped(t *testing.T) {
+	subs := validArgs(t)
+	var reportEntries []report.Entry
+
+	// Orchestrator returns only 1 valid outcome out of 3 URIs (partial)
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{
+				{URI: "uri-1", Class: probe.ClassOK, Reason: "ok"},
+			}, orchestrator.ErrPartial
+		},
+		func(path string, outs []convert.Outbound, prefix string) error {
+			return nil
+		},
+		nil, nil, nil,
+		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
+			return testOutbound(uri), nil
+		},
+		func(path string, entries []report.Entry) error {
+			reportEntries = entries
+			return nil
+		},
+	)
+
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3", "--report", "report.json"})
+	if code != 3 {
+		t.Fatalf("run() = %d, want 3", code)
+	}
+	// Should have 3 entries: 1 ok + 2 skipped
+	if len(reportEntries) != 3 {
+		t.Fatalf("len(reportEntries) = %d, want 3", len(reportEntries))
+	}
+	reasons := make(map[string]bool)
+	for _, e := range reportEntries {
+		reasons[e.Reason] = true
+	}
+	if !reasons["ok"] {
+		t.Error("expected 'ok' reason in report")
+	}
+	if !reasons["skipped"] {
+		t.Error("expected 'skipped' reason in report")
+	}
+}
+
+func TestOutcomesToReportEntriesParseError(t *testing.T) {
+	// URIs without scheme cause parseURIHostPort to fail
+	entries := outcomesToReportEntries([]orchestrator.Outcome{
+		{URI: "not-a-uri", Class: probe.ClassOK, Reason: "ok"},
+		{URI: "uri-2", Class: probe.ClassDead, Reason: "dead"},
+	})
+	if len(entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(entries))
+	}
+	if entries[0].Host != "" || entries[0].Port != 0 {
+		t.Errorf("entries[0] host=%q port=%d, want empty 0", entries[0].Host, entries[0].Port)
+	}
+	if entries[1].Class != report.Class(probe.ClassDead) {
+		t.Errorf("entries[1].class = %v, want dead", entries[1].Class)
+	}
+}
+
+func TestRunReportWriteError(t *testing.T) {
+	subs := validArgs(t)
+	origReportWrite := reportWrite
+	defer func() { reportWrite = origReportWrite }()
+	reportWrite = func(string, []report.Entry) error { return errors.New("report write fail") }
+
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{{URI: "uri-1", Class: probe.ClassOK}}, nil
+		},
+		func(path string, outs []convert.Outbound, prefix string) error {
+			return nil
+		},
+		nil, nil, nil,
+		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
+			return testOutbound(uri), nil
+		},
+		nil, // reportWrite already overridden above
+	)
+
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3", "--report", "report.json"})
+	if code != 2 {
+		t.Fatalf("run() = %d, want 2 (report write error)", code)
 	}
 }

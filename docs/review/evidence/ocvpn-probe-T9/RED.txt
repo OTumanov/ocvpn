@@ -1,0 +1,20 @@
+T9 RED — состояние «до правки» (ветка feat/ocvpn-probe).
+
+Пакеты internal/convert, internal/ports, internal/xray, internal/probe,
+internal/orchestrator, internal/output, internal/cache не существовали
+или содержали только заглушки:
+- `internal/ports/allocator.go` — неатомарный `p := a.next; a.next = a.next + 1` без `sync/atomic` → DATA RACE под `-race`
+- `internal/probe/probe.go` — не существовал
+- internal/orchestrator/orchestrator.go — не существовал
+- internal/output/output.go — не существовал
+- internal/cache/cache.go — не существовал
+- cmd/ocvpn-probe/main.go — только `run()` с `config.Parse` и заглушкой `fmt.Fprintln(os.Stderr, "not implemented"); return 0`. Нет разбора --subs, нет конвертера URI, нет вызова xray, нет пробы, нет записи nodes.json/кэша, нет exit-кодов 0/1/2/3.
+
+internal/config/config.go не имеет флага `--script` / env `OCVPN_SCRIPT`.
+
+Требования плана §T9:
+- ocvpn-probe должен выполнить полный цикл: кандидаты → конвертер URI → xray → проба → nodes.json → кэш → exit код
+- Выходные коды: 0 (≥n валидных), 1 (0 валидных), 2 (ошибка запуска), 3 (частичный успех)
+- Поддержка --subs, --out, --n, --prefix, --cache-ttl, --validate
+- Поддержка OCVPN_PROBE_BIN (авто-детект /usr/local/bin/ocvpn-probe)
+- Тёплый старт: если --validate и кэш содержит ≥ n валидных outbound'ов, записать nodes.json и выйти 0 без проб

@@ -1,0 +1,49 @@
+$ cd /home/it-2/ocvpn-probe && export PATH="/home/it-2/ocvpn-probe/tests:$PATH"
+
+# 1. gofmt -l cmd/ocvpn-probe/ internal/ — (пусто)
+# 2. go vet ./... — VET clean
+# 3. go build ./... — BUILD rc=0
+# 4. go test ./... -race -count=1 — все PASS (11 пакетов)
+# 5. bash tests/cov-probe-e2e.sh — PASS=14 FAIL=0
+# 6. bash ocvpn-tests.sh — PASS=73 FAIL=0
+
+# --- E2E вывод (все сценарии) ---
+>>> Сборка ocvpn-probe...
+    Бинарник: /tmp/ocvpn-probe-e2e-*/ocvpn-probe
+http-stub: listening on 127.0.0.1:PORT
+>>> Сценарий (a): >= n валидных -> exit 0
+>>> Сценарий (b): частичный успех -> exit 3
+>>> Сценарий (c): все мёртвые -> exit 1
+>>> Сценарий (d): битые аргументы -> exit 2
+>>> Сценарий (e): report.json с причинаами
+    report reasons: [ok, start_error]
+>>> Негатив: битый бинарь -> не пишет --out
+Итог: PASS=14 FAIL=0
+
+# --- report.json содержимое (сценарий e) ---
+# report.json: 2 записи, причины [ok, start_error], файл 0600
+# Пример содержимого:
+# [
+#   {
+#     "uri": "vless://...@127.0.0.1:HTTP_PORT?...#ok-1",
+#     "host": "127.0.0.1",
+#     "port": HTTP_PORT,
+#     "class": "ok",
+#     "exit_ip": "",
+#     "country": "",
+#     "latency_ms": N,
+#     "reason": "ok"
+#   },
+#   {
+#     "uri": "vless://...@127.0.0.1:19999?...#dead-1",
+#     "host": "127.0.0.1",
+#     "port": 19999,
+#     "class": "dead",
+#     "exit_ip": "",
+#     "country": "",
+#     "latency_ms": N,
+#     "reason": "start_error"
+#   }
+# ]
+
+# 4. Не троганы: go.mod, go.sum, internal/report, internal/quarantine, ocvpn.sh (T10)

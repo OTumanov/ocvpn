@@ -1,0 +1,19 @@
+$ go test ./cmd/ocvpn-probe/... ./internal/config/... ./internal/xray/... \
+  ./internal/ports/... ./internal/probe/... ./internal/orchestrator/... \
+  ./internal/output/... ./internal/cache/... -race -count=1 -coverprofile=coverage.out
+ok  \tgithub.com/OTumanov/ocvpn/cmd/ocvpn-probe\t1.23s\tcoverage: 91.4% of statements
+ok  \tgithub.com/OTumanov/ocvpn/internal/config\t1.03s\tcoverage: 100.0% of statements
+ok  \tgithub.com/OTumanov/ocvpn/internal/xray\t2.74s\tcoverage: 100.0% of statements
+ok  \tgithub.com/OTumanov/ocvpn/internal/ports\t1.11s\tcoverage: 100.0% of statements
+ok  \tgithub.com/OTumanov/ocvpn/internal/probe\t1.29s\tcoverage: 100.0% of statements
+ok  \tgithub.com/OTumanov/ocvpn/internal/orchestrator\t6.32s\tcoverage: 98.7% of statements
+ok  \tgithub.com/OTumanov/ocvpn/internal/output\t1.04s\tcoverage: 100.0% of statements
+ok  \tgithub.com/OTumanov/ocvpn/internal/cache\t1.32s\tcoverage: 100.0% of statements
+
+$ go tool cover -func=coverage.out
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:86:\t\trun\t\t\t92.2%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:279:\t\toutcomesToReportEntries\t75.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:302:\t\tcacheEntriesToReportEntries\t100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:320:\t\tparseURIHostPort\t\t84.2%
+...
+total:\t\t\t\t\t\t\t\t\t(statements)\t\t98.2%

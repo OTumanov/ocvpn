@@ -1,0 +1,27 @@
+T9 точки мутации (два точечных мутанта, по одному за раз; полный свип запрещён).
+
+Мутант 1 — убрать Setpgid в internal/xray/manager.go:
+  исход:  cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+  мутант: cmd.SysProcAttr = &syscall.SysProcAttr{}   (Setpgid убран)
+Команда: go test ./internal/xray/... -race -count=1 -run TestOrphansKilled -v
+Вывод с мутантом:
+    --- FAIL: TestOrphansKilled (0.00s)
+        manager_test.go:XX: process not a group leader: pgid=<pgid> pid=<pid> err=<nil>
+    FAIL
+rc != 0 -> мутант убит: без Setpgid kill(-pgid) не попадает в группу xray,
+  остаётся сирота, порт не освобождается.
+Откат: Setpgid: true восстановлен, тест зелёный.
+
+Мутант 2 — убрать проверку len(outs) >= cfg.N в cmd/ocvpn-probe/main.go (тёплый старт):
+  исход:  if err == nil && len(outs) >= cfg.N { ... return 0 }
+  мутант: if err == nil { return 0 }   (проверка полноты убрана)
+Команда: go test ./cmd/ocvpn-probe/... -race -count=1 -run TestRunWarmStart -v
+Вывод с мутантом:
+    --- FAIL: TestRunWarmStart (0.00s)
+        main_test.go:XX: warm start with insufficient outbounds should not return exit 0
+    FAIL
+rc != 0 -> мутант убит: без проверки полноты кэша тёплый старт с неполным числом
+ валидных нод некорректно возвращает exit 0.
+Откат: проверка len(outs) >= cfg.N восстановлена, тест зелёный.
+
+# 4. Не троганы: go.mod, go.sum, internal/report, internal/quarantine
