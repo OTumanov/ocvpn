@@ -1,0 +1,20 @@
+== commands.log (S4) ==
+# RED (pre-implementation, tests vs HEAD code):
+go test ./internal/cache/ -count=1
+  -> FAIL: too many arguments in call to c.ReadFresh have (time.Duration, number) want (time.Duration)
+
+# GREEN / final:
+go build ./...
+go test ./internal/cache/ ./cmd/ocvpn-probe/ -count=1   # ok, ok
+go test ./... -count=1                               # ok (full module)
+go test ./internal/cache/ -coverprofile=docs/review/evidence/S4/cover-cache.out  # 100.0%
+go test ./cmd/ocvpn-probe/ -coverprofile=docs/review/evidence/S4/cover-cmd.out   # 93.1%
+go vet ./internal/cache ./cmd/ocvpn-probe                                        # clean
+gofmt -l internal/cache cmd/ocvpn-probe                                 # empty
+
+# mutations (pointwise, one at a time; each restored after):
+M1 upsert removed        -> TestCacheUpsertReplacesSameHostPort FAIL (killed)
+M2 sort removed          -> TestReadFreshSortsByLatencyAndTopN + TestReadFreshSortTieBreakPort FAIL (killed)
+M3 top-N removed         -> TestReadFreshSortsByLatencyAndTopN FAIL (killed)
+M4 warm writes all       -> TestRunWarmStartSelectsTopNByLatency FAIL (killed)
+mutations re-verified after refactor: M1/M2/M3 FAIL (killed) again

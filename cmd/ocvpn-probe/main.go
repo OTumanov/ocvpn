@@ -29,7 +29,7 @@ import (
 
 var exit = os.Exit
 
-const cacheVersion = "1"
+const cacheVersion = "2"
 
 // probeDebug включает подробный лог (OCVPN_PROBE_DEBUG=1 или --debug).
 var probeDebug = os.Getenv("OCVPN_PROBE_DEBUG") != ""
@@ -75,9 +75,9 @@ func readSubsFromFile(path string) ([]string, error) {
 	return uris, nil
 }
 
-func cacheReadFreshReal(path string, v string, ttl time.Duration) ([]convert.Outbound, error) {
+func cacheReadFreshReal(path string, v string, ttl time.Duration, n int) ([]convert.Outbound, error) {
 	c := cache.New(path, v)
-	return c.ReadFresh(ttl)
+	return c.ReadFresh(ttl, n)
 }
 
 func cacheWriteEntryReal(path string, v string, e cache.Entry) error {
@@ -114,18 +114,15 @@ func run(args []string) int {
 	}
 
 	// Тёплый старт: кэш свежий и содержит ≥ n валидных outbound'ов.
+	// ReadFresh возвращает записи, отсортированные по latency_ms; берём топ-N после фильтра битой.
 	if cfg.Validate && cfg.CachePath != "" {
-		outs, err := cacheReadFresh(cfg.CachePath, cacheVersion, time.Duration(cfg.CacheTTL)*time.Second)
+		outs, err := cacheReadFresh(cfg.CachePath, cacheVersion, time.Duration(cfg.CacheTTL)*time.Second, 0)
 		if err == nil {
 			outs = filterUsableOutbounds(outs)
 		}
 		debugf("warm cache=%s entries=%d err=%v", cfg.CachePath, len(outs), err)
 		if err == nil && len(outs) >= cfg.N {
-			selected := outs
-			if len(selected) > cfg.N {
-				// nodes.json ровно N (в кэше латентность не хранится — ранжирование warm-старта в S4).
-				selected = selected[:cfg.N]
-			}
+			selected := outs[:cfg.N]
 			if err := outputWrite(cfg.OutPath, selected, cfg.Prefix); err != nil {
 				fmt.Fprintf(os.Stderr, "ocvpn-probe: write nodes.json: %v\n", err)
 				return 2
@@ -202,12 +199,13 @@ func run(args []string) int {
 			}
 			host, port, _ := extractHostPort(out.Raw)
 			_ = cacheWriteEntry(cfg.CachePath, cacheVersion, cache.Entry{
-				URI:      o.URI,
-				Host:     host,
-				Port:     port,
-				TS:       ts,
-				Outbound: out.Raw,
-				V:        cacheVersion,
+				URI:       o.URI,
+				Host:      host,
+				Port:      port,
+				TS:        ts,
+				Outbound:  out.Raw,
+				LatencyMS: int(o.Latency.Milliseconds()),
+				V:         cacheVersion,
 			})
 		}
 	}

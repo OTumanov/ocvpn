@@ -1,0 +1,35 @@
+CRAP Report
+===========
+Languages: go
+
+Function                       Namespace                                            CC    Cov%     CRAP
+-------------------------------------------------------------------------------------------------------
+run                            github.com/OTumanov/ocvpn/cmd/ocvpn-probe            34  92.8%     34.4
+filterUsableOutbounds          github.com/OTumanov/ocvpn/cmd/ocvpn-probe             9 100.0%      9.0
+readFreshEntries               github.com/OTumanov/ocvpn/internal/cache              9 100.0%      9.0
+ReadFresh                      github.com/OTumanov/ocvpn/internal/cache.Cache        9 100.0%      9.0
+parseURIHostPort               github.com/OTumanov/ocvpn/cmd/ocvpn-probe             8  84.2%      8.3
+readKeptExisting               github.com/OTumanov/ocvpn/internal/cache              8 100.0%      8.0
+writeFileAtomic                github.com/OTumanov/ocvpn/internal/cache              7 100.0%      7.0
+selectTopOK                    github.com/OTumanov/ocvpn/cmd/ocvpn-probe             5 100.0%      5.0
+resolveReadPath                github.com/OTumanov/ocvpn/internal/cache              5 100.0%      5.0
+Write                          github.com/OTumanov/ocvpn/internal/cache.Cache        5 100.0%      5.0
+readSubsFromFile               github.com/OTumanov/ocvpn/cmd/ocvpn-probe             4 100.0%      4.0
+outcomesToReportEntries        github.com/OTumanov/ocvpn/cmd/ocvpn-probe             3  75.0%      3.1
+Convert                        github.com/OTumanov/ocvpn/cmd/ocvpn-probe.mainDeps    3 100.0%      3.0
+Probe                          github.com/OTumanov/ocvpn/cmd/ocvpn-probe.mainDeps    3 100.0%      3.0
+DefaultPath                    github.com/OTumanov/ocvpn/internal/cache              3 100.0%      3.0
+lessEntry                      github.com/OTumanov/ocvpn/internal/cache              3 100.0%      3.0
+topN                           github.com/OTumanov/ocvpn/internal/cache              3 100.0%      3.0
+debugf                         github.com/OTumanov/ocvpn/cmd/ocvpn-probe             2  50.0%      2.5
+Start                          github.com/OTumanov/ocvpn/cmd/ocvpn-probe.mainDeps    2  87.5%      2.0
+cacheEntriesToReportEntries    github.com/OTumanov/ocvpn/cmd/ocvpn-probe             2 100.0%      2.0
+extractHostPort                github.com/OTumanov/ocvpn/cmd/ocvpn-probe             2 100.0%      2.0
+LegacyPath                     github.com/OTumanov/ocvpn/internal/cache              2 100.0%      2.0
+cacheReadFreshReal             github.com/OTumanov/ocvpn/cmd/ocvpn-probe             1 100.0%      1.0
+cacheWriteEntryReal            github.com/OTumanov/ocvpn/cmd/ocvpn-probe             1 100.0%      1.0
+main                           github.com/OTumanov/ocvpn/cmd/ocvpn-probe             1 100.0%      1.0
+Allocate                       github.com/OTumanov/ocvpn/cmd/ocvpn-probe.mainDeps    1 100.0%      1.0
+New                            github.com/OTumanov/ocvpn/internal/cache              1 100.0%      1.0
+cacheDisabled                  github.com/OTumanov/ocvpn/internal/cache              1 100.0%      1.0
+Wrote /home/it-2/ocvpn-probe/.metrics/crap.edn

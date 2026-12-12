@@ -35,7 +35,7 @@ func testOutbound(tag string) convert.Outbound {
 type depOverrides struct {
 	origOrchestratorRun func(context.Context, orchestrator.Config, orchestrator.Deps) ([]orchestrator.Outcome, error)
 	origOutputWrite     func(string, []convert.Outbound, string) error
-	origCacheReadFresh  func(string, string, time.Duration) ([]convert.Outbound, error)
+	origCacheReadFresh  func(string, string, time.Duration, int) ([]convert.Outbound, error)
 	origCacheWriteEntry func(string, string, cache.Entry) error
 	origReadSubsFile    func(string) ([]string, error)
 	origConvertConvert  func(context.Context, string, string) (convert.Outbound, error)
@@ -45,7 +45,7 @@ type depOverrides struct {
 func withDeps(t *testing.T,
 	orchestratorRunFunc func(context.Context, orchestrator.Config, orchestrator.Deps) ([]orchestrator.Outcome, error),
 	outputWriteFunc func(string, []convert.Outbound, string) error,
-	cacheReadFreshFunc func(string, string, time.Duration) ([]convert.Outbound, error),
+	cacheReadFreshFunc func(string, string, time.Duration, int) ([]convert.Outbound, error),
 	cacheWriteEntryFunc func(string, string, cache.Entry) error,
 	readSubsFileFunc func(string) ([]string, error),
 	convertConvertFunc func(context.Context, string, string) (convert.Outbound, error),
@@ -235,7 +235,7 @@ func TestRunWarmStart(t *testing.T) {
 			writtenOuts = outs
 			return nil
 		},
-		func(path string, v string, ttl time.Duration) ([]convert.Outbound, error) {
+		func(path string, v string, ttl time.Duration, n int) ([]convert.Outbound, error) {
 			// Кэш содержит 3 валидных outbound'а, n=2 → тёплый старт
 			return []convert.Outbound{testOutbound("a"), testOutbound("b"), testOutbound("c")}, nil
 		},
@@ -364,7 +364,7 @@ func TestRunWarmStartNotEnough(t *testing.T) {
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return nil
 		},
-		func(path string, v string, ttl time.Duration) ([]convert.Outbound, error) {
+		func(path string, v string, ttl time.Duration, n int) ([]convert.Outbound, error) {
 			// Кэш содержит только 1 outbound, n=3 → недостаточно для тёплого старта
 			return []convert.Outbound{testOutbound("a")}, nil
 		},
@@ -521,7 +521,7 @@ func TestRunWarmStartOutputWriteError(t *testing.T) {
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return errors.New("write failed")
 		},
-		func(path string, v string, ttl time.Duration) ([]convert.Outbound, error) {
+		func(path string, v string, ttl time.Duration, n int) ([]convert.Outbound, error) {
 			return []convert.Outbound{testOutbound("a"), testOutbound("b"), testOutbound("c")}, nil
 		},
 		nil, nil, nil,
@@ -829,7 +829,7 @@ func TestRunReadSubsError(t *testing.T) {
 func TestRunWarmStartWriteError(t *testing.T) {
 	origRead, origWrite := cacheReadFresh, outputWrite
 	defer func() { cacheReadFresh, outputWrite = origRead, origWrite }()
-	cacheReadFresh = func(string, string, time.Duration) ([]convert.Outbound, error) {
+	cacheReadFresh = func(string, string, time.Duration, int) ([]convert.Outbound, error) {
 		return []convert.Outbound{{Raw: []byte(`{}`)}, {Raw: []byte(`{}`)}, {Raw: []byte(`{}`)}}, nil
 	}
 	outputWrite = func(string, []convert.Outbound, string) error { return errors.New("write fail") }
@@ -847,7 +847,7 @@ func TestRunWarmStartReportWrite(t *testing.T) {
 		func(path string, outs []convert.Outbound, prefix string) error {
 			return nil
 		},
-		func(path string, v string, ttl time.Duration) ([]convert.Outbound, error) {
+		func(path string, v string, ttl time.Duration, n int) ([]convert.Outbound, error) {
 			return []convert.Outbound{testOutbound("a"), testOutbound("b"), testOutbound("c")}, nil
 		},
 		nil, nil, nil,
@@ -867,6 +867,82 @@ func TestRunWarmStartReportWrite(t *testing.T) {
 	for i, e := range reportEntries {
 		if e.Reason != "ok" {
 			t.Errorf("report[%d].reason = %q, want %q", i, e.Reason, "ok")
+		}
+	}
+}
+
+func TestRunWarmStartSelectsTopNByLatency(t *testing.T) {
+	subs := validArgs(t)
+	dir := filepath.Dir(subs)
+	cachePath := filepath.Join(dir, "cache.ndjson")
+
+	// Pre-populate the real cache: 5 usable entries with mixed latencies and
+	// one broken entry with the best latency (port=0 → отфильтровывается).
+	c := cache.New(cachePath, cacheVersion)
+	ts := time.Now().Unix()
+	mk := func(tag, addr string, port, lat int) cache.Entry {
+		raw := fmt.Sprintf(`{"tag":%q,"protocol":"vless","settings":{"id":"id-%s","address":%q,"port":%d}}`, tag, tag, addr, port)
+		return cache.Entry{
+			URI:       "uri-" + tag,
+			Host:      addr,
+			Port:      port,
+			TS:        ts,
+			Outbound:  json.RawMessage(raw),
+			LatencyMS: lat,
+			V:         cacheVersion,
+		}
+	}
+	for _, e := range []cache.Entry{
+		mk("lat-300", "h1", 1001, 300),
+		mk("lat-100", "h2", 1002, 100),
+		mk("broken-fastest", "", 0, 10),
+		mk("lat-50", "h4", 1004, 50),
+		mk("lat-400", "h5", 1005, 400),
+		mk("lat-200", "h3", 1003, 200),
+	} {
+		if err := c.Write(e); err != nil {
+			t.Fatalf("pre-populate cache: %v", err)
+		}
+	}
+
+	var written []convert.Outbound
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			t.Error("orchestrator should not be called on warm start")
+			return nil, nil
+		},
+		func(path string, outs []convert.Outbound, prefix string) error {
+			written = outs
+			return nil
+		},
+		nil, // cacheReadFresh NOT faked → реальный кэш
+		nil,
+		nil,
+		nil,
+		nil,
+	)
+
+	code := run([]string{"--subs", subs, "--out", filepath.Join(dir, "nodes.json"), "--n", "3", "--cache", cachePath, "--validate"})
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0", code)
+	}
+	tags := make([]string, 0, len(written))
+	for _, o := range written {
+		var obj struct {
+			Tag string `json:"tag"`
+		}
+		if err := json.Unmarshal(o.Raw, &obj); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		tags = append(tags, obj.Tag)
+	}
+	want := []string{"lat-50", "lat-100", "lat-200"}
+	if len(tags) != len(want) {
+		t.Fatalf("nodes.json outbounds = %v, want %v", tags, want)
+	}
+	for i := range want {
+		if tags[i] != want[i] {
+			t.Fatalf("nodes.json order = %v, want %v (top-N по latency, битая запись исключена)", tags, want)
 		}
 	}
 }
@@ -1297,7 +1373,7 @@ func TestRunWarmStartTrimsToN(t *testing.T) {
 			writtenOuts = outs
 			return nil
 		},
-		func(path string, v string, ttl time.Duration) ([]convert.Outbound, error) {
+		func(path string, v string, ttl time.Duration, n int) ([]convert.Outbound, error) {
 			return cacheOuts, nil
 		},
 		nil, nil, nil,
