@@ -1,0 +1,260 @@
+{:candidates [
+ {:score 1.0
+  :language "go"
+  :left {:file "cmd/ocvpn-probe/main_test.go", :start-line 95, :end-line 102}
+  :right {:file "internal/config/config_test.go", :start-line 18, :end-line 25}
+  :left-nodes 124
+  :right-nodes 124}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/cache/cache_test.go", :start-line 250, :end-line 262}
+  :right {:file "internal/cache/cache_test.go", :start-line 264, :end-line 276}
+  :left-nodes 175
+  :right-nodes 175}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/cache/cache_test.go", :start-line 288, :end-line 293}
+  :right {:file "internal/output/output_test.go", :start-line 159, :end-line 164}
+  :left-nodes 56
+  :right-nodes 56}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/cache/cache_test.go", :start-line 304, :end-line 310}
+  :right {:file "internal/output/output_test.go", :start-line 172, :end-line 178}
+  :left-nodes 64
+  :right-nodes 64}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/cache/cache_test.go", :start-line 324, :end-line 338}
+  :right {:file "internal/cache/cache_test.go", :start-line 504, :end-line 518}
+  :left-nodes 177
+  :right-nodes 177}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/cache/cache_test.go", :start-line 374, :end-line 388}
+  :right {:file "internal/cache/cache_test.go", :start-line 438, :end-line 452}
+  :left-nodes 266
+  :right-nodes 266}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/cache/cache_test.go", :start-line 477, :end-line 491}
+  :right {:file "internal/cache/cache_test.go", :start-line 567, :end-line 581}
+  :left-nodes 211
+  :right-nodes 211}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/convert/convert_test.go", :start-line 170, :end-line 178}
+  :right {:file "internal/convert/convert_test.go", :start-line 180, :end-line 188}
+  :left-nodes 114
+  :right-nodes 114}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/convert/convert_test.go", :start-line 230, :end-line 244}
+  :right {:file "internal/convert/convert_test.go", :start-line 246, :end-line 260}
+  :left-nodes 221
+  :right-nodes 221}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/convert/convert_test.go", :start-line 230, :end-line 244}
+  :right {:file "internal/convert/convert_test.go", :start-line 262, :end-line 276}
+  :left-nodes 221
+  :right-nodes 221}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/convert/convert_test.go", :start-line 246, :end-line 260}
+  :right {:file "internal/convert/convert_test.go", :start-line 262, :end-line 276}
+  :left-nodes 221
+  :right-nodes 221}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/orchestrator/orchestrator_test.go", :start-line 505, :end-line 519}
+  :right {:file "internal/orchestrator/orchestrator_test.go", :start-line 521, :end-line 535}
+  :left-nodes 209
+  :right-nodes 209}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/orchestrator/orchestrator_test.go", :start-line 599, :end-line 603}
+  :right {:file "internal/orchestrator/orchestrator_test.go", :start-line 631, :end-line 635}
+  :left-nodes 72
+  :right-nodes 72}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/orchestrator/orchestrator_test.go", :start-line 605, :end-line 613}
+  :right {:file "internal/orchestrator/orchestrator_test.go", :start-line 615, :end-line 623}
+  :left-nodes 106
+  :right-nodes 106}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/output/output_test.go", :start-line 208, :end-line 222}
+  :right {:file "internal/output/output_test.go", :start-line 224, :end-line 238}
+  :left-nodes 249
+  :right-nodes 249}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/output/output_test.go", :start-line 208, :end-line 222}
+  :right {:file "internal/output/output_test.go", :start-line 240, :end-line 254}
+  :left-nodes 249
+  :right-nodes 249}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/output/output_test.go", :start-line 224, :end-line 238}
+  :right {:file "internal/output/output_test.go", :start-line 240, :end-line 254}
+  :left-nodes 249
+  :right-nodes 249}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/probe/probe_test.go", :start-line 359, :end-line 369}
+  :right {:file "internal/probe/probe_test.go", :start-line 678, :end-line 688}
+  :left-nodes 175
+  :right-nodes 175}
+ {:score 1.0
+  :language "go"
+  :left {:file "internal/probe/probe_test.go", :start-line 530, :end-line 546}
+  :right {:file "internal/probe/probe_test.go", :start-line 548, :end-line 564}
+  :left-nodes 214
+  :right-nodes 214}
+ {:score 0.873873873874
+  :language "go"
+  :left {:file "internal/orchestrator/orchestrator_test.go", :start-line 263, :end-line 279}
+  :right {:file "internal/orchestrator/orchestrator_test.go", :start-line 388, :end-line 404}
+  :left-nodes 257
+  :right-nodes 260}
+ {:score 0.870503597122
+  :language "go"
+  :left {:file "internal/cache/cache_test.go", :start-line 374, :end-line 388}
+  :right {:file "internal/cache/cache_test.go", :start-line 390, :end-line 408}
+  :left-nodes 266
+  :right-nodes 350}
+ {:score 0.870503597122
+  :language "go"
+  :left {:file "internal/cache/cache_test.go", :start-line 390, :end-line 408}
+  :right {:file "internal/cache/cache_test.go", :start-line 438, :end-line 452}
+  :left-nodes 350
+  :right-nodes 266}
+ {:score 0.867346938776
+  :language "go"
+  :left {:file "internal/probe/probe_test.go", :start-line 295, :end-line 312}
+  :right {:file "internal/probe/probe_test.go", :start-line 496, :end-line 512}
+  :left-nodes 206
+  :right-nodes 213}
+ {:score 0.865671641791
+  :language "go"
+  :left {:file "internal/xray/manager_test.go", :start-line 122, :end-line 149}
+  :right {:file "internal/xray/manager_test.go", :start-line 151, :end-line 174}
+  :left-nodes 379
+  :right-nodes 332}
+ {:score 0.858585858586
+  :language "go"
+  :left {:file "internal/probe/probe_test.go", :start-line 295, :end-line 312}
+  :right {:file "internal/probe/probe_test.go", :start-line 530, :end-line 546}
+  :left-nodes 206
+  :right-nodes 214}
+ {:score 0.858585858586
+  :language "go"
+  :left {:file "internal/probe/probe_test.go", :start-line 295, :end-line 312}
+  :right {:file "internal/probe/probe_test.go", :start-line 548, :end-line 564}
+  :left-nodes 206
+  :right-nodes 214}
+ {:score 0.858333333333
+  :language "go"
+  :left {:file "internal/convert/convert_test.go", :start-line 210, :end-line 228}
+  :right {:file "internal/convert/convert_test.go", :start-line 230, :end-line 244}
+  :left-nodes 267
+  :right-nodes 221}
+ {:score 0.858333333333
+  :language "go"
+  :left {:file "internal/convert/convert_test.go", :start-line 210, :end-line 228}
+  :right {:file "internal/convert/convert_test.go", :start-line 246, :end-line 260}
+  :left-nodes 267
+  :right-nodes 221}
+ {:score 0.858333333333
+  :language "go"
+  :left {:file "internal/convert/convert_test.go", :start-line 210, :end-line 228}
+  :right {:file "internal/convert/convert_test.go", :start-line 262, :end-line 276}
+  :left-nodes 267
+  :right-nodes 221}
+ {:score 0.857142857143
+  :language "go"
+  :left {:file "internal/orchestrator/orchestrator_test.go", :start-line 201, :end-line 213}
+  :right {:file "internal/orchestrator/orchestrator_test.go", :start-line 491, :end-line 503}
+  :left-nodes 205
+  :right-nodes 199}
+ {:score 0.846153846154
+  :language "go"
+  :left {:file "internal/probe/probe_test.go", :start-line 37, :end-line 100}
+  :right {:file "internal/probe/probe_test.go", :start-line 128, :end-line 200}
+  :left-nodes 897
+  :right-nodes 1021}
+ {:score 0.84375
+  :language "go"
+  :left {:file "internal/cache/cache_test.go", :start-line 108, :end-line 130}
+  :right {:file "internal/cache/cache_test.go", :start-line 611, :end-line 633}
+  :left-nodes 316
+  :right-nodes 322}
+ {:score 0.837837837838
+  :language "go"
+  :left {:file "internal/xray/manager_test.go", :start-line 233, :end-line 252}
+  :right {:file "internal/xray/manager_test.go", :start-line 319, :end-line 332}
+  :left-nodes 317
+  :right-nodes 207}
+ {:score 0.833333333333
+  :language "go"
+  :left {:file "internal/probe/probe_test.go", :start-line 496, :end-line 512}
+  :right {:file "internal/probe/probe_test.go", :start-line 530, :end-line 546}
+  :left-nodes 213
+  :right-nodes 214}
+ {:score 0.833333333333
+  :language "go"
+  :left {:file "internal/probe/probe_test.go", :start-line 496, :end-line 512}
+  :right {:file "internal/probe/probe_test.go", :start-line 548, :end-line 564}
+  :left-nodes 213
+  :right-nodes 214}
+ {:score 0.831578947368
+  :language "go"
+  :left {:file "internal/report/report_test.go", :start-line 191, :end-line 198}
+  :right {:file "internal/report/report_test.go", :start-line 221, :end-line 228}
+  :left-nodes 181
+  :right-nodes 167}
+ {:score 0.827272727273
+  :language "go"
+  :left {:file "internal/xray/manager_test.go", :start-line 319, :end-line 332}
+  :right {:file "internal/xray/manager_test.go", :start-line 334, :end-line 348}
+  :left-nodes 207
+  :right-nodes 237}
+ {:score 0.823529411765
+  :language "go"
+  :left {:file "internal/quarantine/quarantine_test.go", :start-line 45, :end-line 58}
+  :right {:file "internal/quarantine/quarantine_test.go", :start-line 188, :end-line 198}
+  :left-nodes 162
+  :right-nodes 120}
+ {:score 0.822033898305
+  :language "go"
+  :left {:file "internal/output/output_test.go", :start-line 192, :end-line 206}
+  :right {:file "internal/output/output_test.go", :start-line 279, :end-line 293}
+  :left-nodes 224
+  :right-nodes 231}
+ {:score 0.819047619048
+  :language "go"
+  :left {:file "internal/xray/manager_test.go", :start-line 268, :end-line 284}
+  :right {:file "internal/xray/manager_test.go", :start-line 319, :end-line 332}
+  :left-nodes 217
+  :right-nodes 207}
+ {:score 0.818181818182
+  :language "go"
+  :left {:file "internal/orchestrator/orchestrator_test.go", :start-line 441, :end-line 451}
+  :right {:file "internal/orchestrator/orchestrator_test.go", :start-line 453, :end-line 463}
+  :left-nodes 248
+  :right-nodes 248}
+ {:score 0.813008130081
+  :language "go"
+  :left {:file "internal/cache/cache_test.go", :start-line 358, :end-line 372}
+  :right {:file "internal/cache/cache_test.go", :start-line 531, :end-line 545}
+  :left-nodes 241
+  :right-nodes 243}
+ {:score 0.807692307692
+  :language "go"
+  :left {:file "internal/convert/convert_test.go", :start-line 190, :end-line 208}
+  :right {:file "internal/convert/convert_test.go", :start-line 210, :end-line 228}
+  :left-nodes 256
+  :right-nodes 267}
+]}

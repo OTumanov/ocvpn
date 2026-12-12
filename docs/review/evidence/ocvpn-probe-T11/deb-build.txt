@@ -1,0 +1,41 @@
+Включён бинарь: dist/ocvpn-probe-linux-amd64 -> /usr/local/bin/ocvpn-probe
+dpkg-deb: building package 'ocvpn' in '/home/it-2/ocvpn-probe/dist/ocvpn-1.7.3-amd64.deb'.
+Готово: /home/it-2/ocvpn-probe/dist/ocvpn-1.7.3-amd64.deb
+ new Debian package, version 2.0.
+ size 1019676 bytes: control archive=1264 bytes.
+     568 bytes,    15 lines      control              
+     927 bytes,    16 lines   *  postinst             #!/bin/sh
+     496 bytes,    14 lines   *  prerm                #!/bin/sh
+ Package: ocvpn
+ Version: 1.7.3
+ Section: net
+ Priority: optional
+ Architecture: amd64
+ Depends: bash, curl, python3, unzip, iptables, procps
+ Maintainer: OTumanov
+ Description: Transparent routing of opencode endpoints through VLESS VPN
+  ocvpn routes only traffic to opencode.ai infrastructure and configured
+  model-provider endpoints (port 443) through a VLESS VPN via xray,
+  using iptables REDIRECT on Linux and pf rdr on macOS.
+  Everything else on the host goes direct.
+  .
+  Ships a systemd unit (daemon mode, terminal stays free) and a macOS
+  GUI app (one button + logs).
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./etc/
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./etc/logrotate.d/
+-rw-r--r-- root/root       101 2026-12-12 00:42 ./etc/logrotate.d/ocvpn
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./lib/
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./lib/systemd/
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./lib/systemd/system/
+-rw-r--r-- root/root       417 2026-12-12 00:42 ./lib/systemd/system/ocvpn.service
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./usr/
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./usr/local/
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./usr/local/bin/
+-rwxr-xr-x root/root    160791 2026-12-12 00:42 ./usr/local/bin/ocvpn
+-rwxr-xr-x root/root   2785432 2026-12-12 00:42 ./usr/local/bin/ocvpn-probe
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./usr/share/
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./usr/share/doc/
+drwxr-xr-x root/root         0 2026-12-12 00:42 ./usr/share/doc/ocvpn/
+-rw-r--r-- root/root     25666 2026-12-12 00:42 ./usr/share/doc/ocvpn/README.md
+-rw-r--r-- root/root      1065 2026-12-12 00:42 ./usr/share/doc/ocvpn/copyright

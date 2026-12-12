@@ -1,0 +1,2 @@
+changed functions: 26; functions: 123; threshold 0.8
+OK: no duplicates >= 0.8

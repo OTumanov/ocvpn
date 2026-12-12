@@ -2,7 +2,7 @@ Package: ocvpn
 Version: 1.5.4
 Section: net
 Priority: optional
-Architecture: all
+Architecture: any
 Depends: bash, curl, python3, unzip, iptables, procps
 Maintainer: OTumanov
 Description: Transparent routing of opencode endpoints through VLESS VPN

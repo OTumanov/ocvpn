@@ -14,24 +14,84 @@ permissions:
   contents: write
 
 jobs:
-  build-and-release:
+  build:
+    # macOS: ocvpn-probe бинарь не ставится, остаётся bash (Go-binary не поставляется в этой итерации).
+    # Для macOS отдельной сборки/установки бинаря нет — только Linux deb (amd64/arm64).
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goarch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref_name }}
 
-      - name: Build .deb
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Build ocvpn-probe (linux/${{ matrix.goarch }})
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          GOOS: linux
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o "dist/ocvpn-probe-linux-${GOARCH}" ./cmd/ocvpn-probe
+
+      - name: Build .deb (${{ matrix.goarch }})
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
-        run: bash packaging/debian/build.sh "${TAG#v}"
+          DEB_HOST_ARCH: ${{ matrix.goarch }}
+        run: |
+          bash packaging/debian/build.sh "${TAG#v}" "${DEB_HOST_ARCH}" "dist/ocvpn-probe-linux-${DEB_HOST_ARCH}"
 
-      - name: Publish release with .deb
+      - name: Upload artifact (${{ matrix.goarch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: ocvpn-linux-${{ matrix.goarch }}
+          path: |
+            dist/ocvpn-*-${{ matrix.goarch }}.deb
+            dist/ocvpn-probe-linux-${{ matrix.goarch }}
+
+  release:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Prepare release assets + SHA256SUMS
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p dist
+          cp dist-artifacts/* dist/
+          cd dist
+          ls -la
+          sha256sum ocvpn-*.deb ocvpn-probe-linux-* > SHA256SUMS
+          echo "=== SHA256SUMS ==="
+          cat SHA256SUMS
+
+      - name: Publish release with .deb + SHA256SUMS
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          DEB="dist/ocvpn-${TAG#v}-all.deb"
-          test -f "$DEB" || { echo "Нет $DEB"; exit 1; }
+          test -f "dist/ocvpn-${TAG#v}-amd64.deb" || { echo "Нет amd64 deb"; exit 1; }
+          test -f "dist/ocvpn-${TAG#v}-arm64.deb" || { echo "Нет arm64 deb"; exit 1; }
+          test -f "dist/SHA256SUMS" || { echo "Нет SHA256SUMS"; exit 1; }
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes
-          gh release upload "$TAG" "$DEB" --clobber
+          gh release upload "$TAG" \
+            "dist/ocvpn-${TAG#v}-amd64.deb" \
+            "dist/ocvpn-${TAG#v}-arm64.deb" \
+            "dist/SHA256SUMS" \
+            --clobber

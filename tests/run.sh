@@ -57,6 +57,21 @@ else
 fi
 run_batch "coverage (tests/ocvpn-coverage.sh)" "$LIMIT" bash "$HERE/ocvpn-coverage.sh"
 
+if [[ -f "$REPO/go.mod" ]]; then
+    if command -v go >/dev/null 2>&1; then
+        if [[ "$(uname -s)" == "Linux" ]]; then
+            run_batch "go test (./... -race)" "$LIMIT" bash -c "cd '$REPO' && go test ./... -race -count=1"
+        else
+            echo ">>> [go test] пропуск: Linux-батч (текущая ОС: $(uname -s))"
+        fi
+    elif [[ -d "$REPO/cmd" ]]; then
+        echo ">>> [go test] FAIL: go не найден, но cmd/ существует (fail-closed)"
+        RC_ALL=1
+    else
+        echo ">>> [go test] пропуск: go не найден"
+    fi
+fi
+
 if [[ "$(uname -s)" == "Darwin" ]]; then
     run_batch "macOS app bundle (tests/macos-app-test.sh)" "$LIMIT" bash "$HERE/macos-app-test.sh"
     run_batch "Swift app units (tests/swift-run.sh)" "$LIMIT" bash "$HERE/swift-run.sh"

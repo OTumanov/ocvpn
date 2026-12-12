@@ -190,4 +190,118 @@ if awk "BEGIN{exit !(( ${PCT:-0} ) < ( ${COV_MIN} ))}"; then
     echo "ПОРОГ ПОКРЫТИЯ НЕ ПРОЙДЕН: ${PCT:-0}% < ${COV_MIN}%"
     exit 3
 fi
+
+# --- Go coverage (если есть go.mod) ---
+GO_COV_RC=0
+if [[ -f "$REPO/go.mod" ]]; then
+    if ! command -v go >/dev/null 2>&1; then
+        if [[ -d "$REPO/cmd" ]]; then
+            echo "GO COVERAGE: FAIL — go не найден, но cmd/ существует (fail-closed)" >&2
+            exit 3
+        fi
+    else
+        GO_COVERPROFILE="${GO_COVERPROFILE:-$REPO/.metrics/go-cover.out}"
+        mkdir -p "$(dirname "$GO_COVERPROFILE")"
+        echo "Go coverage: запуск go test -race -coverpkg=./... -coverprofile..."
+        if ! (cd "$REPO" && go test ./... -race -count=1 -coverpkg=./... -coverprofile="$GO_COVERPROFILE" >"$REPO/.metrics/go-test-coverage.log" 2>&1); then
+            echo "GO COVERAGE: go test провалился" >&2
+            tail -20 "$REPO/.metrics/go-test-coverage.log" >&2 || true
+            exit 3
+        fi
+        if [[ ! -f "$GO_COVERPROFILE" ]]; then
+            echo "GO COVERAGE: нет $GO_COVERPROFILE" >&2
+            exit 3
+        fi
+        GO_COV_REPORT="$(cd "$REPO" && go tool cover -func="$GO_COVERPROFILE")"
+        printf '%s\n' "$GO_COV_REPORT" > "$REPO/.metrics/go-coverage.txt"
+        # Считаем N/M из профиля и проверяем пороги по пакетам.
+        GO_COV_SUMMARY="$(python3 - "$GO_COVERPROFILE" <<'PYGO'
+import sys, os
+profile = sys.argv[1]
+# Собираем покрытие по пакету из профиля.
+# Формат: mode line, затем file:start.col,end.col numStmt count
+# При -coverpkg=./... один и тот же блок повторяется для каждого пакета тестов,
+# поэтому дедуплицируем по (file,pos,numStmt) и берём max(count).
+blocks = {}
+with open(profile) as f:
+    for line in f:
+        line=line.strip()
+        if not line or line.startswith('mode:'):
+            continue
+        # e.g. github.com/OTumanov/ocvpn/internal/xray/manager.go:40.32,42.2 1 1
+        try:
+            left, rest = line.rsplit(':', 1)
+            parts = rest.split()
+            if len(parts) < 3:
+                continue
+            pos = parts[0]
+            numStmt = int(parts[1])
+            count = int(parts[2])
+        except Exception:
+            continue
+        key = (left, pos, numStmt)
+        prev = blocks.get(key)
+        if prev is None or count > prev:
+            blocks[key] = count
+
+pkg_stmts = {}
+pkg_hit = {}
+for (left, _pos, numStmt), count in blocks.items():
+    # package dir relative to module: internal/xray или cmd/ocvpn-probe
+    pkg = None
+    for marker in ('/internal/', '/cmd/'):
+        idx = left.find(marker)
+        if idx != -1:
+            rest_path = left[idx+1:]  # internal/xray/manager.go
+            segs = rest_path.split('/')
+            if len(segs) >= 2:
+                pkg = '/'.join(segs[:2])  # internal/xray
+            else:
+                pkg = rest_path
+            break
+    if pkg is None:
+        pkg = os.path.dirname(left).split('/')[-1]
+    pkg_stmts[pkg] = pkg_stmts.get(pkg, 0) + numStmt
+    pkg_hit[pkg] = pkg_hit.get(pkg, 0) + (numStmt if count > 0 else 0)
+
+critical = {
+    'internal/ports',
+    'internal/xray',
+    'internal/orchestrator',
+    'internal/output',
+    'internal/cache',
+    'internal/probe',
+}
+total_stmts = 0
+total_hit = 0
+failures = []
+for pkg in sorted(pkg_stmts):
+    stmts = pkg_stmts[pkg]
+    hit = pkg_hit.get(pkg, 0)
+    total_stmts += stmts
+    total_hit += hit
+    pct = (100.0 * hit / stmts) if stmts else 100.0
+    threshold = 100.0 if pkg in critical else 90.0
+    status = 'OK' if pct + 1e-9 >= threshold else 'FAIL'
+    print(f'GO_PKG {pkg}: {hit}/{stmts} = {pct:.1f}% (threshold {threshold:.0f}%) {status}')
+    if status != 'OK':
+        failures.append(f'{pkg}={pct:.1f}%<{threshold:.0f}%')
+
+total_pct = (100.0 * total_hit / total_stmts) if total_stmts else 100.0
+print(f'COVERAGE go: {total_hit}/{total_stmts} = {total_pct:.1f}%')
+if failures:
+    print('GO_COVERAGE_FAIL ' + '; '.join(failures))
+    sys.exit(2)
+sys.exit(0)
+PYGO
+)"
+        GO_COV_RC=$?
+        printf '%s\n' "$GO_COV_SUMMARY"
+        if [[ $GO_COV_RC -ne 0 ]]; then
+            echo "ПОРОГ GO ПОКРЫТИЯ НЕ ПРОЙДЕН" >&2
+            exit 3
+        fi
+    fi
+fi
+
 exit $TOTAL_RC

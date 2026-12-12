@@ -2,5 +2,7 @@
     OK: Итог: PASS=73 FAIL=0
 >>> [coverage (tests/ocvpn-coverage.sh)] timeout=180s
     OK: Итог: PASS=168 FAIL=0
+>>> [go test (./... -race)] timeout=180s
+    OK: 
 
 ВСЕ БАТЧИ: OK

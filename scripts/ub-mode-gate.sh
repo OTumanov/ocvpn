@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Жёсткий ub-mode гейт для ocvpn (bash). Без него задача не принимается.
+# Жёсткий ub-mode гейт для ocvpn (bash + Go).
 # Проверяет:
 #   1) .metrics/ub-mode.json: дата, файлы, команды, пороги, выжившие.
-#   2) .metrics/tools.txt: фактический запуск crapper/dryer/mutator.
-#   3) Полный tests/run.sh (functional + coverage-batch) — 0 FAIL.
+#   2) .metrics/tools.txt: фактический запуск crapper/dryer/mutator/gofmt/vet/test/cover.
+#   3) Полный tests/run.sh (functional + coverage-batch + go test batch) — 0 FAIL.
 #   4) tests/coverage.sh: покрытие не ниже baseline и FAIL не больше baseline.
 # Возвращает 0 только если всё сошлось.
 set -uo pipefail
@@ -25,6 +25,17 @@ note() { echo "ub-mode-gate: $*"; }
 python3 - "$PROOF" "$BASE_COMMIT" <<'PY' || exit 1
 import json, os, subprocess, sys
 proof_path, base = sys.argv[1], sys.argv[2]
+# Получаем изменённые файлы (.sh/.go, без tests/, .metrics/, scripts/) из git diff
+status = subprocess.run(["git", "diff", "--name-only", base, "--", "*.sh", "*.go"],
+                        capture_output=True, text=True).stdout.split()
+changed = [f for f in status
+           if not f.startswith("tests/")
+           and not f.startswith(".metrics/")
+           and not f.startswith("scripts/")]
+# Фильтруем несуществующие
+changed = [f for f in changed if os.path.exists(f)]
+if not changed:
+    sys.exit("ub-mode-gate: FAIL: не найдено изменённых исходников (.sh/.go) относительно baseline")
 try:
     p = json.load(open(proof_path, encoding="utf-8"))
 except Exception as e:
@@ -38,14 +49,6 @@ try:
     ptime = pt.timestamp()
 except Exception:
     sys.exit("ub-mode-gate: FAIL: нет корректного created_at")
-status = subprocess.run(["git", "diff", "--name-only", base, "--", "*.sh"],
-                        capture_output=True, text=True).stdout.split()
-changed = [f for f in status if not f.startswith("tests/") and not f.startswith(".metrics/") and not f.startswith("scripts/")]
-missing = [f for f in changed if not os.path.exists(f)]
-skip = set(missing)
-changed = [f for f in changed if f not in skip]
-if not changed:
-    sys.exit("ub-mode-gate: FAIL: не найдено изменённых исходников относительно baseline")
 files = set(p.get("files") or [])
 for f in changed:
     if f not in files:
@@ -78,8 +81,23 @@ grep -q '^## crapper' "$TOOLS" || fail "tools.txt: нет блока crapper"
 grep -q '^## dryer' "$TOOLS" || fail "tools.txt: нет блока dryer"
 grep -q '^## mutator' "$TOOLS" || fail "tools.txt: нет блока mutator"
 
-# bash-субституты: dryer/mutator bash не умеют, поэтому дубли и точечные
-# мутации проверяются отдельными скриптами и обязательны для гейта.
+# Go-блоки требуются если есть изменённые Go-файлы (diff относительно baseline).
+EXISTING_GO=()
+while IFS= read -r f; do
+    [[ -n "$f" ]] && EXISTING_GO+=("$f")
+done < <(git diff --name-only "$BASE_COMMIT" -- '*.go' 2>/dev/null     | grep -v '^tests/' | grep -v '^\.metrics/' | grep -v '^scripts/'     | while IFS= read -r g; do [[ -f "$g" ]] && printf '%s\n' "$g"; done || true)
+
+if [[ ${#EXISTING_GO[@]} -gt 0 ]]; then
+    grep -q '^## gofmt' "$TOOLS" || fail "tools.txt: нет блока gofmt (есть изменённые Go-файлы)"
+    grep -q '^## go vet' "$TOOLS" || fail "tools.txt: нет блока go vet (есть изменённые Go-файлы)"
+    grep -q '^## go test' "$TOOLS" || fail "tools.txt: нет блока go test (есть изменённые Go-файлы)"
+    grep -qE '^## go tool cover|go coverage' "$TOOLS" || fail "tools.txt: нет блока go coverage (есть изменённые Go-файлы)"
+    note "Go-файлы изменены: ${#EXISTING_GO[@]} шт. — требуются Go-блоки в tools.txt"
+else
+    note "Только bash-файлы изменены — Go-блоки не требуются"
+fi
+
+# bash-субституты: dryer/mutator bash не разбирают, дубли и мутации — отдельными скриптами.
 note "bash duplicates…"
 python3 scripts/bash-dups.py > .metrics/bash-dups.txt 2>&1 || {
     cat .metrics/bash-dups.txt >&2

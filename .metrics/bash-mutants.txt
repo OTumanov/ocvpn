@@ -1,0 +1,6 @@
+KILLED   reset-loop (cov-hardening.sh rc=1)
+KILLED   pattern-451 (cov-keys.sh rc=1)
+KILLED   mask-url (cov-secrets.sh rc=1)
+KILLED   stop-all-pattern (cov-status.sh rc=1)
+KILLED   quarantine-after (cov-balancer.sh rc=1)
+OK: все мутанты убиты

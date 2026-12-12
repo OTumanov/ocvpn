@@ -1,0 +1,1010 @@
+## crapper
+$ crapper cmd/ocvpn-probe/main.go cmd/ocvpn-probe/main_test.go docs/review/evidence/ocvpn-probe-T2P/run-fixtures.sh internal/cache/cache.go internal/cache/cache_test.go internal/config/config.go internal/config/config_test.go internal/convert/convert.go internal/convert/convert_test.go internal/orchestrator/orchestrator.go internal/orchestrator/orchestrator_test.go internal/output/output.go internal/output/output_test.go internal/ports/allocator.go internal/ports/allocator_test.go internal/probe/probe.go internal/probe/probe_test.go internal/quarantine/quarantine.go internal/quarantine/quarantine_test.go internal/report/report.go internal/report/report_test.go internal/xray/manager.go internal/xray/manager_test.go internal/xray/testdata/fake-xray.sh ocvpn-tests.sh ocvpn.sh packaging/debian/build.sh --no-coverage
+CRAP Report
+===========
+Languages: go
+
+Function                                 Namespace                                                    CC    Cov%     CRAP
+-------------------------------------------------------------------------------------------------------------------------
+run                                      github.com/OTumanov/ocvpn/cmd/ocvpn-probe                    32   N/A       N/A
+handleModeConn                           github.com/OTumanov/ocvpn/internal/probe                     19   N/A       N/A
+TestWriteSortOrderAllFields              github.com/OTumanov/ocvpn/internal/report                    18   N/A       N/A
+ReadFresh                                github.com/OTumanov/ocvpn/internal/cache.Cache               17   N/A       N/A
+probeOne                                 github.com/OTumanov/ocvpn/internal/orchestrator.controller   16   N/A       N/A
+handleSocks5Conn                         github.com/OTumanov/ocvpn/internal/probe                     16   N/A       N/A
+TestWriteAtomic0600Deterministic         github.com/OTumanov/ocvpn/internal/report                    14   N/A       N/A
+Write                                    github.com/OTumanov/ocvpn/internal/report                    14   N/A       N/A
+Write                                    github.com/OTumanov/ocvpn/internal/cache.Cache               12   N/A       N/A
+TestWriteNodes                           github.com/OTumanov/ocvpn/internal/output                    12   N/A       N/A
+Write                                    github.com/OTumanov/ocvpn/internal/output                    11   N/A       N/A
+Load                                     github.com/OTumanov/ocvpn/internal/quarantine                11   N/A       N/A
+TestSocksPortFromConfigErrors            github.com/OTumanov/ocvpn/internal/xray                      11   N/A       N/A
+RunDetailed                              github.com/OTumanov/ocvpn/internal/orchestrator              10   N/A       N/A
+Probe                                    github.com/OTumanov/ocvpn/internal/probe                     10   N/A       N/A
+stop                                     github.com/OTumanov/ocvpn/internal/xray.Process              10   N/A       N/A
+TestRunReportWrite                       github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     9   N/A       N/A
+Probe                                    github.com/OTumanov/ocvpn/internal/orchestrator.fakeDeps      9   N/A       N/A
+TestWriteSocks5Connect                   github.com/OTumanov/ocvpn/internal/probe                      9   N/A       N/A
+readSocks5ConnectReply                   github.com/OTumanov/ocvpn/internal/probe                      9   N/A       N/A
+parseURIHostPort                         github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     8   N/A       N/A
+withDeps                                 github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     8   N/A       N/A
+TestCacheWriteReadFresh                  github.com/OTumanov/ocvpn/internal/cache                      8   N/A       N/A
+TestConvertConfigReturnsFullConfig       github.com/OTumanov/ocvpn/internal/convert                    8   N/A       N/A
+TestWave2FindsLiveNode                   github.com/OTumanov/ocvpn/internal/orchestrator               8   N/A       N/A
+TestProbeSilentServerDead                github.com/OTumanov/ocvpn/internal/probe                      8   N/A       N/A
+writeSocks5Connect                       github.com/OTumanov/ocvpn/internal/probe                      8   N/A       N/A
+TestLoadValid                            github.com/OTumanov/ocvpn/internal/quarantine                 8   N/A       N/A
+TestParseURIHostPortInvalid              github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     7   N/A       N/A
+TestCacheReadFreshVersion                github.com/OTumanov/ocvpn/internal/cache                      7   N/A       N/A
+Parse                                    github.com/OTumanov/ocvpn/internal/config                     7   N/A       N/A
+resolveInt                               github.com/OTumanov/ocvpn/internal/config                     7   N/A       N/A
+convertInDir                             github.com/OTumanov/ocvpn/internal/convert                    7   N/A       N/A
+patchSocksPort                           github.com/OTumanov/ocvpn/internal/orchestrator               7   N/A       N/A
+TestWriteAtomic                          github.com/OTumanov/ocvpn/internal/output                     7   N/A       N/A
+TestListenSkipsBusyPort                  github.com/OTumanov/ocvpn/internal/ports                      7   N/A       N/A
+TestParseStatus                          github.com/OTumanov/ocvpn/internal/probe                      7   N/A       N/A
+TestProbeContextCancel                   github.com/OTumanov/ocvpn/internal/probe                      7   N/A       N/A
+testServer                               github.com/OTumanov/ocvpn/internal/probe                      7   N/A       N/A
+TestLoadBrokenLines                      github.com/OTumanov/ocvpn/internal/quarantine                 7   N/A       N/A
+TestOrphansKilled                        github.com/OTumanov/ocvpn/internal/xray                       7   N/A       N/A
+TestStartStopHappyPath                   github.com/OTumanov/ocvpn/internal/xray                       7   N/A       N/A
+normalizeWaitErr                         github.com/OTumanov/ocvpn/internal/xray                       7   N/A       N/A
+socksPortFromConfig                      github.com/OTumanov/ocvpn/internal/xray                       7   N/A       N/A
+Stop                                     github.com/OTumanov/ocvpn/internal/xray.Process               7   N/A       N/A
+TestRunReportWithSkipped                 github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     6   N/A       N/A
+TestCacheAtomic                          github.com/OTumanov/ocvpn/internal/cache                      6   N/A       N/A
+TestConvertBrokenURI                     github.com/OTumanov/ocvpn/internal/convert                    6   N/A       N/A
+TestConvertTimeoutKillsHungBash          github.com/OTumanov/ocvpn/internal/convert                    6   N/A       N/A
+loadInputs                               github.com/OTumanov/ocvpn/internal/convert                    6   N/A       N/A
+Run                                      github.com/OTumanov/ocvpn/internal/orchestrator               6   N/A       N/A
+TestEarlyStop                            github.com/OTumanov/ocvpn/internal/orchestrator               6   N/A       N/A
+TestPartialSuccessReturnsErrPartial      github.com/OTumanov/ocvpn/internal/orchestrator               6   N/A       N/A
+TestPatchSocksPortRewritesSocksOnly      github.com/OTumanov/ocvpn/internal/orchestrator               6   N/A       N/A
+Start                                    github.com/OTumanov/ocvpn/internal/orchestrator.fakeDeps      6   N/A       N/A
+TestNextConcurrentUnique                 github.com/OTumanov/ocvpn/internal/ports                      6   N/A       N/A
+TestProbeClassifications                 github.com/OTumanov/ocvpn/internal/probe                      6   N/A       N/A
+TestProbeDefaultPorts                    github.com/OTumanov/ocvpn/internal/probe                      6   N/A       N/A
+TestReadSocks5ConnectReply               github.com/OTumanov/ocvpn/internal/probe                      6   N/A       N/A
+classify                                 github.com/OTumanov/ocvpn/internal/probe                      6   N/A       N/A
+IsBlocked                                github.com/OTumanov/ocvpn/internal/quarantine.List            6   N/A       N/A
+Start                                    github.com/OTumanov/ocvpn/internal/xray                       6   N/A       N/A
+TestNormalizeWaitErr                     github.com/OTumanov/ocvpn/internal/xray                       6   N/A       N/A
+TestTempDirRemoved                       github.com/OTumanov/ocvpn/internal/xray                       6   N/A       N/A
+TestMainDepsAllocate                     github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     5   N/A       N/A
+TestOutcomesToReportEntriesParseError    github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     5   N/A       N/A
+TestRunHappyPath                         github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     5   N/A       N/A
+TestRunRealCacheReadFresh                github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     5   N/A       N/A
+TestRunWarmStartReportWrite              github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     5   N/A       N/A
+TestCacheDisabled                        github.com/OTumanov/ocvpn/internal/cache                      5   N/A       N/A
+TestCacheReadFreshDuplicates             github.com/OTumanov/ocvpn/internal/cache                      5   N/A       N/A
+TestCacheReadFreshTTL                    github.com/OTumanov/ocvpn/internal/cache                      5   N/A       N/A
+TestCheckReadable                        github.com/OTumanov/ocvpn/internal/config                     5   N/A       N/A
+TestParseErrors                          github.com/OTumanov/ocvpn/internal/config                     5   N/A       N/A
+parseDurationFields                      github.com/OTumanov/ocvpn/internal/config                     5   N/A       N/A
+TestConvertBadJSON                       github.com/OTumanov/ocvpn/internal/convert                    5   N/A       N/A
+TestConvertGolden                        github.com/OTumanov/ocvpn/internal/convert                    5   N/A       N/A
+TestConvertInDirMkdirError               github.com/OTumanov/ocvpn/internal/convert                    5   N/A       N/A
+TestConvertScriptExitsZeroButNoConfig    github.com/OTumanov/ocvpn/internal/convert                    5   N/A       N/A
+extractProxyOutbound                     github.com/OTumanov/ocvpn/internal/convert                    5   N/A       N/A
+TestEarlyStopPreventsProbes              github.com/OTumanov/ocvpn/internal/orchestrator               5   N/A       N/A
+TestProbeCallsBounded                    github.com/OTumanov/ocvpn/internal/orchestrator               5   N/A       N/A
+TestWave2Partial                         github.com/OTumanov/ocvpn/internal/orchestrator               5   N/A       N/A
+TestNextExhaustion                       github.com/OTumanov/ocvpn/internal/ports                      5   N/A       N/A
+Listen                                   github.com/OTumanov/ocvpn/internal/ports.Allocator            5   N/A       N/A
+TestReadSocks5GreetingReply              github.com/OTumanov/ocvpn/internal/probe                      5   N/A       N/A
+rejectingSocksStub                       github.com/OTumanov/ocvpn/internal/probe                      5   N/A       N/A
+TestIsBlocked                            github.com/OTumanov/ocvpn/internal/quarantine                 5   N/A       N/A
+TestLoadCRLF                             github.com/OTumanov/ocvpn/internal/quarantine                 5   N/A       N/A
+TestLoadPermissionDenied                 github.com/OTumanov/ocvpn/internal/quarantine                 5   N/A       N/A
+TestNoZombieAfterStop                    github.com/OTumanov/ocvpn/internal/xray                       5   N/A       N/A
+waitReady                                github.com/OTumanov/ocvpn/internal/xray                       5   N/A       N/A
+TestMainDepsProbe                        github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     4   N/A       N/A
+TestRunNoValidSentinel                   github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     4   N/A       N/A
+TestRunRealCacheWriteEntry               github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     4   N/A       N/A
+TestRunWarmStart                         github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     4   N/A       N/A
+readSubsFromFile                         github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     4   N/A       N/A
+TestCacheLegacyFallback                  github.com/OTumanov/ocvpn/internal/cache                      4   N/A       N/A
+TestCachePermissions                     github.com/OTumanov/ocvpn/internal/cache                      4   N/A       N/A
+TestCacheReadFreshBadLines               github.com/OTumanov/ocvpn/internal/cache                      4   N/A       N/A
+TestReadFreshEmptyLine                   github.com/OTumanov/ocvpn/internal/cache                      4   N/A       N/A
+TestWriteWriteLineError                  github.com/OTumanov/ocvpn/internal/cache                      4   N/A       N/A
+TestParseValid                           github.com/OTumanov/ocvpn/internal/config                     4   N/A       N/A
+checkReadable                            github.com/OTumanov/ocvpn/internal/config                     4   N/A       N/A
+parseIntFields                           github.com/OTumanov/ocvpn/internal/config                     4   N/A       N/A
+resolveDuration                          github.com/OTumanov/ocvpn/internal/config                     4   N/A       N/A
+validateRequired                         github.com/OTumanov/ocvpn/internal/config                     4   N/A       N/A
+TestConvertCanceledContext               github.com/OTumanov/ocvpn/internal/convert                    4   N/A       N/A
+TestConvertNoOutbounds                   github.com/OTumanov/ocvpn/internal/convert                    4   N/A       N/A
+TestConvertOutboundEmptyObject           github.com/OTumanov/ocvpn/internal/convert                    4   N/A       N/A
+TestConvertOutboundNotObject             github.com/OTumanov/ocvpn/internal/convert                    4   N/A       N/A
+TestExtractProxyOutboundErrors           github.com/OTumanov/ocvpn/internal/convert                    4   N/A       N/A
+loadGoldenOutbound                       github.com/OTumanov/ocvpn/internal/convert                    4   N/A       N/A
+TestRunFewerThanLimit                    github.com/OTumanov/ocvpn/internal/orchestrator               4   N/A       N/A
+writeTempConfig                          github.com/OTumanov/ocvpn/internal/orchestrator               4   N/A       N/A
+TestWriteEmpty                           github.com/OTumanov/ocvpn/internal/output                     4   N/A       N/A
+TestWritePermissions                     github.com/OTumanov/ocvpn/internal/output                     4   N/A       N/A
+TestNextSequential                       github.com/OTumanov/ocvpn/internal/ports                      4   N/A       N/A
+TestProbeClosedSocksPortDead             github.com/OTumanov/ocvpn/internal/probe                      4   N/A       N/A
+TestProbeSocksConnectReplyFail           github.com/OTumanov/ocvpn/internal/probe                      4   N/A       N/A
+TestProbeSocksConnectWriteFail           github.com/OTumanov/ocvpn/internal/probe                      4   N/A       N/A
+TestProbeSocksHttpWriteFail              github.com/OTumanov/ocvpn/internal/probe                      4   N/A       N/A
+TestProbeSocksRejects                    github.com/OTumanov/ocvpn/internal/probe                      4   N/A       N/A
+readSocks5GreetingReply                  github.com/OTumanov/ocvpn/internal/probe                      4   N/A       N/A
+socks5Handshake                          github.com/OTumanov/ocvpn/internal/probe                      4   N/A       N/A
+socks5Stub                               github.com/OTumanov/ocvpn/internal/probe                      4   N/A       N/A
+socks5StubMode                           github.com/OTumanov/ocvpn/internal/probe                      4   N/A       N/A
+TestLoadBadPortNegative                  github.com/OTumanov/ocvpn/internal/quarantine                 4   N/A       N/A
+TestLoadPastExpIgnored                   github.com/OTumanov/ocvpn/internal/quarantine                 4   N/A       N/A
+TestLoadScannerErrorLongLine             github.com/OTumanov/ocvpn/internal/quarantine                 4   N/A       N/A
+TestLoadSkipsCommentsAndBlanks           github.com/OTumanov/ocvpn/internal/quarantine                 4   N/A       N/A
+TestLoadSymlinkLoop                      github.com/OTumanov/ocvpn/internal/quarantine                 4   N/A       N/A
+ExitCode                                 github.com/OTumanov/ocvpn/internal/report                     4   N/A       N/A
+TestWriteEmpty                           github.com/OTumanov/ocvpn/internal/report                     4   N/A       N/A
+TestStopSigKillEscalation                github.com/OTumanov/ocvpn/internal/xray                       4   N/A       N/A
+TestWaitWithoutStop                      github.com/OTumanov/ocvpn/internal/xray                       4   N/A       N/A
+TestMainDepsConvert                      github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     3   N/A       N/A
+TestMainDepsStart                        github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     3   N/A       N/A
+TestRunConvertConvertError               github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     3   N/A       N/A
+TestRunEmptySubs                         github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     3   N/A       N/A
+TestRunNoReportWrite                     github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     3   N/A       N/A
+TestRunOCVPNCacheDisabled                github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     3   N/A       N/A
+TestRunRealCacheWrite                    github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     3   N/A       N/A
+TestRunWarmStartNotEnough                github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     3   N/A       N/A
+outcomesToReportEntries                  github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     3   N/A       N/A
+DefaultPath                              github.com/OTumanov/ocvpn/internal/cache                      3   N/A       N/A
+TestCacheNonExistentFile                 github.com/OTumanov/ocvpn/internal/cache                      3   N/A       N/A
+TestCacheReadFreshEmpty                  github.com/OTumanov/ocvpn/internal/cache                      3   N/A       N/A
+TestReadFreshEmptyPath                   github.com/OTumanov/ocvpn/internal/cache                      3   N/A       N/A
+TestReadFreshScannerError                github.com/OTumanov/ocvpn/internal/cache                      3   N/A       N/A
+TestWriteReadExistingError               github.com/OTumanov/ocvpn/internal/cache                      3   N/A       N/A
+TestWriteWriteExistingError              github.com/OTumanov/ocvpn/internal/cache                      3   N/A       N/A
+Write                                    github.com/OTumanov/ocvpn/internal/cache.failingTmpFile       3   N/A       N/A
+defaultCachePath                         github.com/OTumanov/ocvpn/internal/config                     3   N/A       N/A
+parseBlocked                             github.com/OTumanov/ocvpn/internal/config                     3   N/A       N/A
+pickString                               github.com/OTumanov/ocvpn/internal/config                     3   N/A       N/A
+truthy                                   github.com/OTumanov/ocvpn/internal/config                     3   N/A       N/A
+Convert                                  github.com/OTumanov/ocvpn/internal/convert                    3   N/A       N/A
+ConvertConfig                            github.com/OTumanov/ocvpn/internal/convert                    3   N/A       N/A
+TestConvertEmptyScriptPath               github.com/OTumanov/ocvpn/internal/convert                    3   N/A       N/A
+TestConvertMissingScript                 github.com/OTumanov/ocvpn/internal/convert                    3   N/A       N/A
+TestConvertMkdirTempError                github.com/OTumanov/ocvpn/internal/convert                    3   N/A       N/A
+normalizeJSON                            github.com/OTumanov/ocvpn/internal/convert                    3   N/A       N/A
+TestAllocateCalled                       github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestAllocateError                        github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestConvertErrorDoesNotCrash             github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestPatchSocksPortInboundWithoutProtocol github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestPatchSocksPortNoInbounds             github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestProbeError                           github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestResultsOrderIsAcceptanceOrder        github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestRunInvalidJobs                       github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestRunInvalidN                          github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestStartError                           github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestStopCalledOnRunning                  github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestWriteTempConfigErrorInProbeOne       github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestZeroValidReturnsError                github.com/OTumanov/ocvpn/internal/orchestrator               3   N/A       N/A
+TestClassify                             github.com/OTumanov/ocvpn/internal/probe                      3   N/A       N/A
+TestReadSocks5ConnectReplyShortDomain    github.com/OTumanov/ocvpn/internal/probe                      3   N/A       N/A
+TestWriteSocks5Greeting                  github.com/OTumanov/ocvpn/internal/probe                      3   N/A       N/A
+TestWriteSocks5GreetingWriteFail         github.com/OTumanov/ocvpn/internal/probe                      3   N/A       N/A
+parseStatus                              github.com/OTumanov/ocvpn/internal/probe                      3   N/A       N/A
+TestLoadIsDirectory                      github.com/OTumanov/ocvpn/internal/quarantine                 3   N/A       N/A
+TestLoadMissingFile                      github.com/OTumanov/ocvpn/internal/quarantine                 3   N/A       N/A
+TestLoadZeroExp                          github.com/OTumanov/ocvpn/internal/quarantine                 3   N/A       N/A
+TestExitCode                             github.com/OTumanov/ocvpn/internal/report                     3   N/A       N/A
+TestWriteRenameFail                      github.com/OTumanov/ocvpn/internal/report                     3   N/A       N/A
+TestStartBadConfig                       github.com/OTumanov/ocvpn/internal/xray                       3   N/A       N/A
+TestStartStartupZero                     github.com/OTumanov/ocvpn/internal/xray                       3   N/A       N/A
+TestStopCmdNil                           github.com/OTumanov/ocvpn/internal/xray                       3   N/A       N/A
+setupXrayPath                            github.com/OTumanov/ocvpn/internal/xray                       3   N/A       N/A
+Wait                                     github.com/OTumanov/ocvpn/internal/xray.Process               3   N/A       N/A
+TestExtractHostPortInvalidJSON           github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestMainDepsConvertError                 github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestMainDepsStartError                   github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestMainExitsWithRunCode                 github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestReadSubsFromFileError                github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestRunBadSubsExit2                      github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestRunConvertErrorInCacheWrite          github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestRunNoCachePath                       github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestRunOrchestratorError                 github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestRunOutputWriteError                  github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestRunPartialExit3                      github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestRunReadSubsError                     github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestRunReportWriteError                  github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestRunWarmStartOutputWriteError         github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestRunWarmStartWriteError               github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+TestRunZeroExit1                         github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+cacheEntriesToReportEntries              github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+extractHostPort                          github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+validArgs                                github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     2   N/A       N/A
+Convert                                  github.com/OTumanov/ocvpn/cmd/ocvpn-probe.mainDeps            2   N/A       N/A
+Start                                    github.com/OTumanov/ocvpn/cmd/ocvpn-probe.mainDeps            2   N/A       N/A
+LegacyPath                               github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestDefaultPath                          github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestDefaultPathHome                      github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestDefaultPathNoStateDir                github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestLegacyPathNoTmpdir                   github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestLegacyPathTmpdir                     github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestReadFreshOpenError                   github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestReadFreshStatError                   github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestWriteChmodError                      github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestWriteCloseError                      github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestWriteCreateTmpError                  github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestWriteEmptyPath                       github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestWriteMarshalError                    github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+TestWriteRenameError                     github.com/OTumanov/ocvpn/internal/cache                      2   N/A       N/A
+Chmod                                    github.com/OTumanov/ocvpn/internal/cache.failingTmpFile       2   N/A       N/A
+Close                                    github.com/OTumanov/ocvpn/internal/cache.failingTmpFile       2   N/A       N/A
+writeSubs                                github.com/OTumanov/ocvpn/internal/config                     2   N/A       N/A
+TestConvertConfigEmptyScript             github.com/OTumanov/ocvpn/internal/convert                    2   N/A       N/A
+headScript                               github.com/OTumanov/ocvpn/internal/convert                    2   N/A       N/A
+repoRoot                                 github.com/OTumanov/ocvpn/internal/convert                    2   N/A       N/A
+TestContextCancellation                  github.com/OTumanov/ocvpn/internal/orchestrator               2   N/A       N/A
+TestCtxDoneAfterStart                    github.com/OTumanov/ocvpn/internal/orchestrator               2   N/A       N/A
+TestPatchSocksPortBadInboundsType        github.com/OTumanov/ocvpn/internal/orchestrator               2   N/A       N/A
+TestPatchSocksPortInvalidJSON            github.com/OTumanov/ocvpn/internal/orchestrator               2   N/A       N/A
+TestRunEmptyURIs                         github.com/OTumanov/ocvpn/internal/orchestrator               2   N/A       N/A
+TestRunWaveCtxCheck                      github.com/OTumanov/ocvpn/internal/orchestrator               2   N/A       N/A
+TestWriteTempConfigErrors                github.com/OTumanov/ocvpn/internal/orchestrator               2   N/A       N/A
+TestWriteTempConfigInvalidJSON           github.com/OTumanov/ocvpn/internal/orchestrator               2   N/A       N/A
+TestWriteTempConfigWriteFileError        github.com/OTumanov/ocvpn/internal/orchestrator               2   N/A       N/A
+outcomes                                 github.com/OTumanov/ocvpn/internal/orchestrator.controller    2   N/A       N/A
+runWave                                  github.com/OTumanov/ocvpn/internal/orchestrator.controller    2   N/A       N/A
+stopAll                                  github.com/OTumanov/ocvpn/internal/orchestrator.controller    2   N/A       N/A
+Allocate                                 github.com/OTumanov/ocvpn/internal/orchestrator.fakeDeps      2   N/A       N/A
+Convert                                  github.com/OTumanov/ocvpn/internal/orchestrator.fakeDeps      2   N/A       N/A
+TestWriteChmodError                      github.com/OTumanov/ocvpn/internal/output                     2   N/A       N/A
+TestWriteCloseError                      github.com/OTumanov/ocvpn/internal/output                     2   N/A       N/A
+TestWriteCreateTmpError                  github.com/OTumanov/ocvpn/internal/output                     2   N/A       N/A
+TestWriteMarshalError                    github.com/OTumanov/ocvpn/internal/output                     2   N/A       N/A
+TestWriteParseError                      github.com/OTumanov/ocvpn/internal/output                     2   N/A       N/A
+TestWriteRenameError                     github.com/OTumanov/ocvpn/internal/output                     2   N/A       N/A
+TestWriteWriteError                      github.com/OTumanov/ocvpn/internal/output                     2   N/A       N/A
+mustOutbound                             github.com/OTumanov/ocvpn/internal/output                     2   N/A       N/A
+objWith                                  github.com/OTumanov/ocvpn/internal/output                     2   N/A       N/A
+Chmod                                    github.com/OTumanov/ocvpn/internal/output.failingTmpFile      2   N/A       N/A
+Close                                    github.com/OTumanov/ocvpn/internal/output.failingTmpFile      2   N/A       N/A
+Write                                    github.com/OTumanov/ocvpn/internal/output.failingTmpFile      2   N/A       N/A
+TestListenBoundedRetry                   github.com/OTumanov/ocvpn/internal/ports                      2   N/A       N/A
+TestListenInvalidBaseReturnsError        github.com/OTumanov/ocvpn/internal/ports                      2   N/A       N/A
+TestListenRangeExhausted                 github.com/OTumanov/ocvpn/internal/ports                      2   N/A       N/A
+TestNextBaseAboveMax                     github.com/OTumanov/ocvpn/internal/ports                      2   N/A       N/A
+hold                                     github.com/OTumanov/ocvpn/internal/ports                      2   N/A       N/A
+Next                                     github.com/OTumanov/ocvpn/internal/ports.Allocator            2   N/A       N/A
+TestProbeBadURL                          github.com/OTumanov/ocvpn/internal/probe                      2   N/A       N/A
+TestSocks5HandshakeConnectWriteFail      github.com/OTumanov/ocvpn/internal/probe                      2   N/A       N/A
+TestSocks5HandshakeGreetingWriteFail     github.com/OTumanov/ocvpn/internal/probe                      2   N/A       N/A
+Read                                     github.com/OTumanov/ocvpn/internal/probe.stagedConn           2   N/A       N/A
+Write                                    github.com/OTumanov/ocvpn/internal/probe.stagedConn           2   N/A       N/A
+fixture                                  github.com/OTumanov/ocvpn/internal/quarantine                 2   N/A       N/A
+TestWriteBadDir                          github.com/OTumanov/ocvpn/internal/report                     2   N/A       N/A
+TestWriteChmodError                      github.com/OTumanov/ocvpn/internal/report                     2   N/A       N/A
+TestWriteCloseError                      github.com/OTumanov/ocvpn/internal/report                     2   N/A       N/A
+TestWriteCreateTempError                 github.com/OTumanov/ocvpn/internal/report                     2   N/A       N/A
+TestWriteMarshalError                    github.com/OTumanov/ocvpn/internal/report                     2   N/A       N/A
+TestWriteRenameErrorInjected             github.com/OTumanov/ocvpn/internal/report                     2   N/A       N/A
+TestWriteWriteError                      github.com/OTumanov/ocvpn/internal/report                     2   N/A       N/A
+TestContextCancelStopsGroup              github.com/OTumanov/ocvpn/internal/xray                       2   N/A       N/A
+TestStartExecError                       github.com/OTumanov/ocvpn/internal/xray                       2   N/A       N/A
+TestStartReadinessTimeout                github.com/OTumanov/ocvpn/internal/xray                       2   N/A       N/A
+TestStartTmpDirFail                      github.com/OTumanov/ocvpn/internal/xray                       2   N/A       N/A
+TestStopSigKillInStop                    github.com/OTumanov/ocvpn/internal/xray                       2   N/A       N/A
+freePort                                 github.com/OTumanov/ocvpn/internal/xray                       2   N/A       N/A
+writeConfig                              github.com/OTumanov/ocvpn/internal/xray                       2   N/A       N/A
+cacheReadFreshReal                       github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     1   N/A       N/A
+cacheWriteEntryReal                      github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     1   N/A       N/A
+main                                     github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     1   N/A       N/A
+testOutbound                             github.com/OTumanov/ocvpn/cmd/ocvpn-probe                     1   N/A       N/A
+Allocate                                 github.com/OTumanov/ocvpn/cmd/ocvpn-probe.mainDeps            1   N/A       N/A
+Probe                                    github.com/OTumanov/ocvpn/cmd/ocvpn-probe.mainDeps            1   N/A       N/A
+New                                      github.com/OTumanov/ocvpn/internal/cache                      1   N/A       N/A
+cacheDisabled                            github.com/OTumanov/ocvpn/internal/cache                      1   N/A       N/A
+entry                                    github.com/OTumanov/ocvpn/internal/cache                      1   N/A       N/A
+fullOutbound                             github.com/OTumanov/ocvpn/internal/cache                      1   N/A       N/A
+Read                                     github.com/OTumanov/ocvpn/internal/cache.errorReader          1   N/A       N/A
+Name                                     github.com/OTumanov/ocvpn/internal/cache.failingTmpFile       1   N/A       N/A
+envOf                                    github.com/OTumanov/ocvpn/internal/config                     1   N/A       N/A
+validArgs                                github.com/OTumanov/ocvpn/internal/config                     1   N/A       N/A
+newController                            github.com/OTumanov/ocvpn/internal/orchestrator               1   N/A       N/A
+stopCount                                github.com/OTumanov/ocvpn/internal/orchestrator.fakeDeps      1   N/A       N/A
+Name                                     github.com/OTumanov/ocvpn/internal/output.failingTmpFile      1   N/A       N/A
+New                                      github.com/OTumanov/ocvpn/internal/ports                      1   N/A       N/A
+writeSocks5Greeting                      github.com/OTumanov/ocvpn/internal/probe                      1   N/A       N/A
+Write                                    github.com/OTumanov/ocvpn/internal/probe.captureWriter        1   N/A       N/A
+Write                                    github.com/OTumanov/ocvpn/internal/probe.failWriteConn        1   N/A       N/A
+future                                   github.com/OTumanov/ocvpn/internal/quarantine                 1   N/A       N/A
+Wrote /home/it-2/ocvpn-probe/.metrics/crap.edn
+
+## dryer
+$ dryer cmd/ocvpn-probe/main.go cmd/ocvpn-probe/main_test.go docs/review/evidence/ocvpn-probe-T2P/run-fixtures.sh internal/cache/cache.go internal/cache/cache_test.go internal/config/config.go internal/config/config_test.go internal/convert/convert.go internal/convert/convert_test.go internal/orchestrator/orchestrator.go internal/orchestrator/orchestrator_test.go internal/output/output.go internal/output/output_test.go internal/ports/allocator.go internal/ports/allocator_test.go internal/probe/probe.go internal/probe/probe_test.go internal/quarantine/quarantine.go internal/quarantine/quarantine_test.go internal/report/report.go internal/report/report_test.go internal/xray/manager.go internal/xray/manager_test.go internal/xray/testdata/fake-xray.sh ocvpn-tests.sh ocvpn.sh packaging/debian/build.sh --threshold 0.8
+Wrote /home/it-2/ocvpn-probe/.metrics/dry.edn
+DUPLICATE score=1.00
+  cmd/ocvpn-probe/main_test.go:95-102
+  internal/config/config_test.go:18-25
+
+DUPLICATE score=1.00
+  internal/cache/cache_test.go:250-262
+  internal/cache/cache_test.go:264-276
+
+DUPLICATE score=1.00
+  internal/cache/cache_test.go:288-293
+  internal/output/output_test.go:159-164
+
+DUPLICATE score=1.00
+  internal/cache/cache_test.go:304-310
+  internal/output/output_test.go:172-178
+
+DUPLICATE score=1.00
+  internal/cache/cache_test.go:324-338
+  internal/cache/cache_test.go:504-518
+
+DUPLICATE score=1.00
+  internal/cache/cache_test.go:374-388
+  internal/cache/cache_test.go:438-452
+
+DUPLICATE score=1.00
+  internal/cache/cache_test.go:477-491
+  internal/cache/cache_test.go:567-581
+
+DUPLICATE score=1.00
+  internal/convert/convert_test.go:170-178
+  internal/convert/convert_test.go:180-188
+
+DUPLICATE score=1.00
+  internal/convert/convert_test.go:230-244
+  internal/convert/convert_test.go:246-260
+
+DUPLICATE score=1.00
+  internal/convert/convert_test.go:230-244
+  internal/convert/convert_test.go:262-276
+
+DUPLICATE score=1.00
+  internal/convert/convert_test.go:246-260
+  internal/convert/convert_test.go:262-276
+
+DUPLICATE score=1.00
+  internal/orchestrator/orchestrator_test.go:505-519
+  internal/orchestrator/orchestrator_test.go:521-535
+
+DUPLICATE score=1.00
+  internal/orchestrator/orchestrator_test.go:599-603
+  internal/orchestrator/orchestrator_test.go:631-635
+
+DUPLICATE score=1.00
+  internal/orchestrator/orchestrator_test.go:605-613
+  internal/orchestrator/orchestrator_test.go:615-623
+
+DUPLICATE score=1.00
+  internal/output/output_test.go:208-222
+  internal/output/output_test.go:224-238
+
+DUPLICATE score=1.00
+  internal/output/output_test.go:208-222
+  internal/output/output_test.go:240-254
+
+DUPLICATE score=1.00
+  internal/output/output_test.go:224-238
+  internal/output/output_test.go:240-254
+
+DUPLICATE score=1.00
+  internal/probe/probe_test.go:359-369
+  internal/probe/probe_test.go:678-688
+
+DUPLICATE score=1.00
+  internal/probe/probe_test.go:530-546
+  internal/probe/probe_test.go:548-564
+
+DUPLICATE score=0.87
+  internal/orchestrator/orchestrator_test.go:263-279
+  internal/orchestrator/orchestrator_test.go:388-404
+
+DUPLICATE score=0.87
+  internal/cache/cache_test.go:374-388
+  internal/cache/cache_test.go:390-408
+
+DUPLICATE score=0.87
+  internal/cache/cache_test.go:390-408
+  internal/cache/cache_test.go:438-452
+
+DUPLICATE score=0.87
+  internal/probe/probe_test.go:295-312
+  internal/probe/probe_test.go:496-512
+
+DUPLICATE score=0.87
+  internal/xray/manager_test.go:122-149
+  internal/xray/manager_test.go:151-174
+
+DUPLICATE score=0.86
+  internal/probe/probe_test.go:295-312
+  internal/probe/probe_test.go:530-546
+
+DUPLICATE score=0.86
+  internal/probe/probe_test.go:295-312
+  internal/probe/probe_test.go:548-564
+
+DUPLICATE score=0.86
+  internal/convert/convert_test.go:210-228
+  internal/convert/convert_test.go:230-244
+
+DUPLICATE score=0.86
+  internal/convert/convert_test.go:210-228
+  internal/convert/convert_test.go:246-260
+
+DUPLICATE score=0.86
+  internal/convert/convert_test.go:210-228
+  internal/convert/convert_test.go:262-276
+
+DUPLICATE score=0.86
+  internal/orchestrator/orchestrator_test.go:201-213
+  internal/orchestrator/orchestrator_test.go:491-503
+
+DUPLICATE score=0.85
+  internal/probe/probe_test.go:37-100
+  internal/probe/probe_test.go:128-200
+
+DUPLICATE score=0.84
+  internal/cache/cache_test.go:108-130
+  internal/cache/cache_test.go:611-633
+
+DUPLICATE score=0.84
+  internal/xray/manager_test.go:233-252
+  internal/xray/manager_test.go:319-332
+
+DUPLICATE score=0.83
+  internal/probe/probe_test.go:496-512
+  internal/probe/probe_test.go:530-546
+
+DUPLICATE score=0.83
+  internal/probe/probe_test.go:496-512
+  internal/probe/probe_test.go:548-564
+
+DUPLICATE score=0.83
+  internal/report/report_test.go:191-198
+  internal/report/report_test.go:221-228
+
+DUPLICATE score=0.83
+  internal/xray/manager_test.go:319-332
+  internal/xray/manager_test.go:334-348
+
+DUPLICATE score=0.82
+  internal/quarantine/quarantine_test.go:45-58
+  internal/quarantine/quarantine_test.go:188-198
+
+DUPLICATE score=0.82
+  internal/output/output_test.go:192-206
+  internal/output/output_test.go:279-293
+
+DUPLICATE score=0.82
+  internal/xray/manager_test.go:268-284
+  internal/xray/manager_test.go:319-332
+
+DUPLICATE score=0.82
+  internal/orchestrator/orchestrator_test.go:441-451
+  internal/orchestrator/orchestrator_test.go:453-463
+
+DUPLICATE score=0.81
+  internal/cache/cache_test.go:358-372
+  internal/cache/cache_test.go:531-545
+
+DUPLICATE score=0.81
+  internal/convert/convert_test.go:190-208
+  internal/convert/convert_test.go:210-228
+
+## mutator
+$ mutator cmd/ocvpn-probe/main.go cmd/ocvpn-probe/main_test.go docs/review/evidence/ocvpn-probe-T2P/run-fixtures.sh internal/cache/cache.go internal/cache/cache_test.go internal/config/config.go internal/config/config_test.go internal/convert/convert.go internal/convert/convert_test.go internal/orchestrator/orchestrator.go internal/orchestrator/orchestrator_test.go internal/output/output.go internal/output/output_test.go internal/ports/allocator.go internal/ports/allocator_test.go internal/probe/probe.go internal/probe/probe_test.go internal/quarantine/quarantine.go internal/quarantine/quarantine_test.go internal/report/report.go internal/report/report_test.go internal/xray/manager.go internal/xray/manager_test.go internal/xray/testdata/fake-xray.sh ocvpn-tests.sh ocvpn.sh packaging/debian/build.sh --scan
+Skipping test file /home/it-2/ocvpn-probe/cmd/ocvpn-probe/main_test.go
+Skipping test file /home/it-2/ocvpn-probe/internal/cache/cache_test.go
+Skipping test file /home/it-2/ocvpn-probe/internal/config/config_test.go
+Skipping test file /home/it-2/ocvpn-probe/internal/convert/convert_test.go
+Skipping test file /home/it-2/ocvpn-probe/internal/orchestrator/orchestrator_test.go
+Skipping test file /home/it-2/ocvpn-probe/internal/output/output_test.go
+Skipping test file /home/it-2/ocvpn-probe/internal/ports/allocator_test.go
+Skipping test file /home/it-2/ocvpn-probe/internal/probe/probe_test.go
+Skipping test file /home/it-2/ocvpn-probe/internal/quarantine/quarantine_test.go
+Skipping test file /home/it-2/ocvpn-probe/internal/report/report_test.go
+Skipping test file /home/it-2/ocvpn-probe/internal/xray/manager_test.go
+Scan: 68 mutation sites in cmd/ocvpn-probe/main.go
+  cmd/ocvpn-probe/main.go:54 != -> ==  [defn-/readSubsFromFile]
+  cmd/ocvpn-probe/main.go:61 != -> ==  [defn-/readSubsFromFile]
+  cmd/ocvpn-probe/main.go:79 1 -> 0  [defn-/main]
+  cmd/ocvpn-probe/main.go:88 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:95 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:99 == -> !=  [defn-/run]
+  cmd/ocvpn-probe/main.go:99 0 -> 1  [defn-/run]
+  cmd/ocvpn-probe/main.go:105 && -> ||  [defn-/run]
+  cmd/ocvpn-probe/main.go:105 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:106 * -> /  [defn-/run]
+  cmd/ocvpn-probe/main.go:107 == -> !=  [defn-/run]
+  cmd/ocvpn-probe/main.go:107 && -> ||  [defn-/run]
+  cmd/ocvpn-probe/main.go:107 >= -> >  [defn-/run]
+  cmd/ocvpn-probe/main.go:108 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:112 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:113 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:118 0 -> 1  [defn-/run]
+  cmd/ocvpn-probe/main.go:134 false -> true  [defn-/run]
+  cmd/ocvpn-probe/main.go:135 false -> true  [defn-/run]
+  cmd/ocvpn-probe/main.go:136 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:138 true -> false  [defn-/run]
+  cmd/ocvpn-probe/main.go:140 true -> false  [defn-/run]
+  cmd/ocvpn-probe/main.go:149 0 -> 1  [defn-/run]
+  cmd/ocvpn-probe/main.go:151 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:156 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:162 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:168 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:168 && -> ||  [defn-/run]
+  cmd/ocvpn-probe/main.go:168 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:171 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:175 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:191 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:196 true -> false  [defn-/run]
+  cmd/ocvpn-probe/main.go:199 delete !  [defn-/run]
+  cmd/ocvpn-probe/main.go:206 0 -> 1  [defn-/run]
+  cmd/ocvpn-probe/main.go:211 != -> ==  [defn-/run]
+  cmd/ocvpn-probe/main.go:221 || -> &&  [defn-/run]
+  cmd/ocvpn-probe/main.go:221 == -> !=  [defn-/run]
+  cmd/ocvpn-probe/main.go:221 0 -> 1  [defn-/run]
+  cmd/ocvpn-probe/main.go:222 1 -> 0  [defn-/run]
+  cmd/ocvpn-probe/main.go:224 >= -> >  [defn-/run]
+  cmd/ocvpn-probe/main.go:225 0 -> 1  [defn-/run]
+  cmd/ocvpn-probe/main.go:239 != -> ==  [defn/Convert]
+  cmd/ocvpn-probe/main.go:247 != -> ==  [defn/Start]
+  cmd/ocvpn-probe/main.go:248 0 -> 1  [defn/Start]
+  cmd/ocvpn-probe/main.go:269 != -> ==  [defn-/extractHostPort]
+  cmd/ocvpn-probe/main.go:270 0 -> 1  [defn-/extractHostPort]
+  cmd/ocvpn-probe/main.go:285 0 -> 1  [defn-/outcomesToReportEntries]
+  cmd/ocvpn-probe/main.go:291 == -> !=  [defn-/outcomesToReportEntries]
+  cmd/ocvpn-probe/main.go:311 0 -> 1  [defn-/cacheEntriesToReportEntries]
+  cmd/ocvpn-probe/main.go:323 < -> <=  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:323 0 -> 1  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:324 0 -> 1  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:326 + -> -  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:329 >= -> >  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:329 0 -> 1  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:333 >= -> >  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:333 0 -> 1  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:337 >= -> >  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:337 0 -> 1  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:341 >= -> >  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:341 0 -> 1  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:342 + -> - uncovered  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:342 1 -> 0 uncovered  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:346 != -> ==  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:347 0 -> 1  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:350 != -> ==  [defn-/parseURIHostPort]
+  cmd/ocvpn-probe/main.go:351 0 -> 1  [defn-/parseURIHostPort]
+Scan: 31 mutation sites in internal/cache/cache.go
+  internal/cache/cache.go:55 != -> ==  [defn/DefaultPath]
+  internal/cache/cache.go:58 != -> ==  [defn/DefaultPath]
+  internal/cache/cache.go:66 != -> ==  [defn/LegacyPath]
+  internal/cache/cache.go:74 == -> !=  [defn-/cacheDisabled]
+  internal/cache/cache.go:121 == -> !=  [defn/Write]
+  internal/cache/cache.go:126 != -> ==  [defn/Write]
+  internal/cache/cache.go:133 == -> !=  [defn/Write]
+  internal/cache/cache.go:136 != -> ==  [defn/Write]
+  internal/cache/cache.go:143 != -> ==  [defn/Write]
+  internal/cache/cache.go:151 != -> ==  [defn/Write]
+  internal/cache/cache.go:155 != -> ==  [defn/Write]
+  internal/cache/cache.go:159 != -> ==  [defn/Write]
+  internal/cache/cache.go:163 != -> ==  [defn/Write]
+  internal/cache/cache.go:167 != -> ==  [defn/Write]
+  internal/cache/cache.go:184 == -> !=  [defn/ReadFresh]
+  internal/cache/cache.go:189 != -> ==  [defn/ReadFresh]
+  internal/cache/cache.go:192 != -> ==  [defn/ReadFresh]
+  internal/cache/cache.go:193 == -> !=  [defn/ReadFresh]
+  internal/cache/cache.go:205 != -> ==  [defn/ReadFresh]
+  internal/cache/cache.go:218 delete -  [defn/ReadFresh]
+  internal/cache/cache.go:223 0 -> 1  [defn/ReadFresh]
+  internal/cache/cache.go:223 * -> /  [defn/ReadFresh]
+  internal/cache/cache.go:223 * -> /  [defn/ReadFresh]
+  internal/cache/cache.go:226 == -> !=  [defn/ReadFresh]
+  internal/cache/cache.go:230 != -> ==  [defn/ReadFresh]
+  internal/cache/cache.go:233 != -> ==  [defn/ReadFresh]
+  internal/cache/cache.go:236 0 -> 1  [defn/ReadFresh]
+  internal/cache/cache.go:240 + -> -  [defn/ReadFresh]
+  internal/cache/cache.go:240 + -> -  [defn/ReadFresh]
+  internal/cache/cache.go:244 true -> false  [defn/ReadFresh]
+  internal/cache/cache.go:247 != -> ==  [defn/ReadFresh]
+Scan: 57 mutation sites in internal/config/config.go
+  internal/config/config.go:67 delete -  [defn/Parse]
+  internal/config/config.go:67 1 -> 0  [defn/Parse]
+  internal/config/config.go:69 delete -  [defn/Parse]
+  internal/config/config.go:69 1 -> 0  [defn/Parse]
+  internal/config/config.go:70 0 -> 1  [defn/Parse]
+  internal/config/config.go:71 0 -> 1  [defn/Parse]
+  internal/config/config.go:77 delete -  [defn/Parse]
+  internal/config/config.go:77 1 -> 0  [defn/Parse]
+  internal/config/config.go:79 false -> true  [defn/Parse]
+  internal/config/config.go:82 != -> ==  [defn/Parse]
+  internal/config/config.go:85 > -> >=  [defn/Parse]
+  internal/config/config.go:85 0 -> 1  [defn/Parse]
+  internal/config/config.go:90 true -> false  [defn/Parse]
+  internal/config/config.go:93 != -> ==  [defn/Parse]
+  internal/config/config.go:96 != -> ==  [defn/Parse]
+  internal/config/config.go:119 != -> ==  [defn/Parse]
+  internal/config/config.go:128 != -> ==  [defn-/parseIntFields]
+  internal/config/config.go:131 1 -> 0  [defn-/parseIntFields]
+  internal/config/config.go:131 0 -> 1  [defn-/parseIntFields]
+  internal/config/config.go:131 1 -> 0  [defn-/parseIntFields]
+  internal/config/config.go:131 != -> ==  [defn-/parseIntFields]
+  internal/config/config.go:134 0 -> 1  [defn-/parseIntFields]
+  internal/config/config.go:134 0 -> 1  [defn-/parseIntFields]
+  internal/config/config.go:134 1 -> 0  [defn-/parseIntFields]
+  internal/config/config.go:134 != -> ==  [defn-/parseIntFields]
+  internal/config/config.go:143 != -> ==  [defn-/parseDurationFields]
+  internal/config/config.go:146 <= -> <  [defn-/parseDurationFields]
+  internal/config/config.go:146 0 -> 1  [defn-/parseDurationFields]
+  internal/config/config.go:149 != -> ==  [defn-/parseDurationFields]
+  internal/config/config.go:152 < -> <=  [defn-/parseDurationFields]
+  internal/config/config.go:152 0 -> 1  [defn-/parseDurationFields]
+  internal/config/config.go:160 == -> !=  [defn-/validateRequired]
+  internal/config/config.go:163 == -> !=  [defn-/validateRequired]
+  internal/config/config.go:166 != -> ==  [defn-/validateRequired]
+  internal/config/config.go:180 != -> ==  [defn-/resolveInt]
+  internal/config/config.go:183 != -> ==  [defn-/resolveInt]
+  internal/config/config.go:184 0 -> 1  [defn-/resolveInt]
+  internal/config/config.go:188 < -> <=  [defn-/resolveInt]
+  internal/config/config.go:188 || -> &&  [defn-/resolveInt]
+  internal/config/config.go:188 > -> >=  [defn-/resolveInt]
+  internal/config/config.go:189 == -> !=  [defn-/resolveInt]
+  internal/config/config.go:189 0 -> 1  [defn-/resolveInt]
+  internal/config/config.go:189 1 -> 0  [defn-/resolveInt]
+  internal/config/config.go:190 0 -> 1  [defn-/resolveInt]
+  internal/config/config.go:192 0 -> 1  [defn-/resolveInt]
+  internal/config/config.go:202 == -> !=  [defn-/resolveDuration]
+  internal/config/config.go:206 != -> ==  [defn-/resolveDuration]
+  internal/config/config.go:207 0 -> 1  [defn-/resolveDuration]
+  internal/config/config.go:217 != -> ==  [defn-/pickString]
+  internal/config/config.go:228 != -> ==  [defn-/parseBlocked]
+  internal/config/config.go:238 != -> ==  [defn-/defaultCachePath]
+  internal/config/config.go:241 != -> ==  [defn-/defaultCachePath]
+  internal/config/config.go:251 true -> false  [defn-/truthy]
+  internal/config/config.go:253 false -> true  [defn-/truthy]
+  internal/config/config.go:260 != -> ==  [defn-/checkReadable]
+  internal/config/config.go:266 == -> !=  [defn-/checkReadable]
+  internal/config/config.go:266 0 -> 1  [defn-/checkReadable]
+Scan: 19 mutation sites in internal/convert/convert.go
+  internal/convert/convert.go:35 == -> !=  [defn/Convert]
+  internal/convert/convert.go:39 != -> ==  [defn/Convert]
+  internal/convert/convert.go:50 == -> !=  [defn/ConvertConfig]
+  internal/convert/convert.go:54 != -> ==  [defn/ConvertConfig]
+  internal/convert/convert.go:69 != -> ==  [defn-/convertInDir]
+  internal/convert/convert.go:85 true -> false  [defn-/convertInDir]
+  internal/convert/convert.go:87 delete -  [defn-/convertInDir]
+  internal/convert/convert.go:89 * -> /  [defn-/convertInDir]
+  internal/convert/convert.go:91 != -> ==  [defn-/convertInDir]
+  internal/convert/convert.go:93 != -> ==  [defn-/convertInDir]
+  internal/convert/convert.go:101 != -> ==  [defn-/convertInDir]
+  internal/convert/convert.go:105 != -> ==  [defn-/convertInDir]
+  internal/convert/convert.go:115 != -> ==  [defn-/extractProxyOutbound]
+  internal/convert/convert.go:118 == -> !=  [defn-/extractProxyOutbound]
+  internal/convert/convert.go:118 0 -> 1  [defn-/extractProxyOutbound]
+  internal/convert/convert.go:122 0 -> 1  [defn-/extractProxyOutbound]
+  internal/convert/convert.go:125 != -> ==  [defn-/extractProxyOutbound]
+  internal/convert/convert.go:128 == -> !=  [defn-/extractProxyOutbound]
+  internal/convert/convert.go:128 0 -> 1  [defn-/extractProxyOutbound]
+Scan: 39 mutation sites in internal/orchestrator/orchestrator.go
+  internal/orchestrator/orchestrator.go:69 <= -> <  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:69 0 -> 1  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:72 <= -> <  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:72 0 -> 1  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:75 == -> !=  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:75 0 -> 1  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:79 * -> /  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:80 < -> <=  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:83 > -> >=  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:93 >= -> >  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:97 > -> >=  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:97 0 -> 1  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:107 >= -> >  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:111 > -> >=  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:111 0 -> 1  [defn/RunDetailed]
+  internal/orchestrator/orchestrator.go:123 != -> ==  [defn/Run]
+  internal/orchestrator/orchestrator.go:123 && -> ||  [defn/Run]
+  internal/orchestrator/orchestrator.go:123 delete !  [defn/Run]
+  internal/orchestrator/orchestrator.go:128 == -> !=  [defn/Run]
+  internal/orchestrator/orchestrator.go:130 >= -> >  [defn/Run]
+  internal/orchestrator/orchestrator.go:170 0 -> 1  [defn-/newController]
+  internal/orchestrator/orchestrator.go:171 0 -> 1  [defn-/newController]
+  internal/orchestrator/orchestrator.go:180 1 -> 0  [defn-/runWave]
+  internal/orchestrator/orchestrator.go:203 != -> ==  [defn-/probeOne]
+  internal/orchestrator/orchestrator.go:211 != -> ==  [defn-/probeOne]
+  internal/orchestrator/orchestrator.go:220 != -> ==  [defn-/probeOne]
+  internal/orchestrator/orchestrator.go:228 != -> ==  [defn-/probeOne]
+  internal/orchestrator/orchestrator.go:246 + -> -  [defn-/probeOne]
+  internal/orchestrator/orchestrator.go:249 != -> ==  [defn-/probeOne]
+  internal/orchestrator/orchestrator.go:257 false -> true  [defn-/probeOne]
+  internal/orchestrator/orchestrator.go:260 < -> <=  [defn-/probeOne]
+  internal/orchestrator/orchestrator.go:262 >= -> > uncovered  [defn-/probeOne]
+  internal/orchestrator/orchestrator.go:263 true -> false  [defn-/probeOne]
+  internal/orchestrator/orchestrator.go:302 != -> ==  [defn-/writeTempConfig]
+  internal/orchestrator/orchestrator.go:307 != -> ==  [defn-/writeTempConfig]
+  internal/orchestrator/orchestrator.go:311 != -> ==  [defn-/writeTempConfig]
+  internal/orchestrator/orchestrator.go:323 != -> ==  [defn-/patchSocksPort]
+  internal/orchestrator/orchestrator.go:328 != -> ==  [defn-/patchSocksPort]
+  internal/orchestrator/orchestrator.go:337 == -> != uncovered  [defn-/patchSocksPort]
+Scan: 11 mutation sites in internal/output/output.go
+  internal/output/output.go:50 0 -> 1  [defn/Write]
+  internal/output/output.go:53 != -> ==  [defn/Write]
+  internal/output/output.go:59 + -> -  [defn/Write]
+  internal/output/output.go:59 + -> -  [defn/Write]
+  internal/output/output.go:59 1 -> 0  [defn/Write]
+  internal/output/output.go:72 != -> ==  [defn/Write]
+  internal/output/output.go:79 != -> ==  [defn/Write]
+  internal/output/output.go:88 != -> ==  [defn/Write]
+  internal/output/output.go:92 != -> ==  [defn/Write]
+  internal/output/output.go:96 != -> ==  [defn/Write]
+  internal/output/output.go:100 != -> ==  [defn/Write]
+Scan: 13 mutation sites in internal/ports/allocator.go
+  internal/ports/allocator.go:40 1 -> 0  [defn/Next]
+  internal/ports/allocator.go:40 - -> +  [defn/Next]
+  internal/ports/allocator.go:40 1 -> 0  [defn/Next]
+  internal/ports/allocator.go:41 > -> >=  [defn/Next]
+  internal/ports/allocator.go:42 0 -> 1  [defn/Next]
+  internal/ports/allocator.go:51 0 -> 1  [defn/Listen]
+  internal/ports/allocator.go:51 < -> <=  [defn/Listen]
+  internal/ports/allocator.go:53 != -> ==  [defn/Listen]
+  internal/ports/allocator.go:54 0 -> 1  [defn/Listen]
+  internal/ports/allocator.go:57 == -> !=  [defn/Listen]
+  internal/ports/allocator.go:60 delete !  [defn/Listen]
+  internal/ports/allocator.go:61 0 -> 1  [defn/Listen]
+  internal/ports/allocator.go:64 0 -> 1  [defn/Listen]
+Scan: 56 mutation sites in internal/probe/probe.go
+  internal/probe/probe.go:46 != -> ==  [defn/Probe]
+  internal/probe/probe.go:51 == -> !=  [defn/Probe]
+  internal/probe/probe.go:53 == -> !=  [defn/Probe]
+  internal/probe/probe.go:61 != -> ==  [defn/Probe]
+  internal/probe/probe.go:80 != -> ==  [defn/Probe]
+  internal/probe/probe.go:86 + -> -  [defn/Probe]
+  internal/probe/probe.go:86 + -> -  [defn/Probe]
+  internal/probe/probe.go:86 + -> -  [defn/Probe]
+  internal/probe/probe.go:86 + -> -  [defn/Probe]
+  internal/probe/probe.go:96 != -> ==  [defn/Probe]
+  internal/probe/probe.go:108 1 -> 0  [defn-/writeSocks5Greeting]
+  internal/probe/probe.go:108 0 -> 1  [defn-/writeSocks5Greeting]
+  internal/probe/probe.go:114 != -> ==  [defn-/readSocks5GreetingReply]
+  internal/probe/probe.go:117 0 -> 1  [defn-/readSocks5GreetingReply]
+  internal/probe/probe.go:117 != -> ==  [defn-/readSocks5GreetingReply]
+  internal/probe/probe.go:117 || -> &&  [defn-/readSocks5GreetingReply]
+  internal/probe/probe.go:117 1 -> 0  [defn-/readSocks5GreetingReply]
+  internal/probe/probe.go:117 != -> ==  [defn-/readSocks5GreetingReply]
+  internal/probe/probe.go:117 0 -> 1  [defn-/readSocks5GreetingReply]
+  internal/probe/probe.go:125 != -> ==  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:128 < -> <=  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:128 0 -> 1  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:128 || -> &&  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:128 > -> >=  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:132 1 -> 0  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:132 0 -> 1  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:134 != -> ==  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:134 && -> ||  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:134 != -> ==  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:135 1 -> 0  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:137 != -> ==  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:137 && -> ||  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:137 != -> ==  [defn-/writeSocks5Connect]
+  internal/probe/probe.go:153 != -> ==  [defn-/readSocks5ConnectReply]
+  internal/probe/probe.go:156 0 -> 1  [defn-/readSocks5ConnectReply]
+  internal/probe/probe.go:156 != -> ==  [defn-/readSocks5ConnectReply]
+  internal/probe/probe.go:156 || -> &&  [defn-/readSocks5ConnectReply]
+  internal/probe/probe.go:156 1 -> 0  [defn-/readSocks5ConnectReply]
+  internal/probe/probe.go:156 != -> ==  [defn-/readSocks5ConnectReply]
+  internal/probe/probe.go:156 0 -> 1  [defn-/readSocks5ConnectReply]
+  internal/probe/probe.go:167 1 -> 0  [defn-/readSocks5ConnectReply]
+  internal/probe/probe.go:168 != -> ==  [defn-/readSocks5ConnectReply]
+  internal/probe/probe.go:171 0 -> 1  [defn-/readSocks5ConnectReply]
+  internal/probe/probe.go:171 + -> -  [defn-/readSocks5ConnectReply]
+  internal/probe/probe.go:180 != -> ==  [defn-/socks5Handshake]
+  internal/probe/probe.go:183 != -> ==  [defn-/socks5Handshake]
+  internal/probe/probe.go:186 != -> ==  [defn-/socks5Handshake]
+  internal/probe/probe.go:194 < -> <=  [defn-/parseStatus]
+  internal/probe/probe.go:197 1 -> 0  [defn-/parseStatus]
+  internal/probe/probe.go:198 != -> ==  [defn-/parseStatus]
+  internal/probe/probe.go:206 >= -> >  [defn-/classify]
+  internal/probe/probe.go:206 && -> ||  [defn-/classify]
+  internal/probe/probe.go:206 < -> <=  [defn-/classify]
+  internal/probe/probe.go:208 == -> !=  [defn-/classify]
+  internal/probe/probe.go:208 || -> &&  [defn-/classify]
+  internal/probe/probe.go:208 == -> !=  [defn-/classify]
+Scan: 25 mutation sites in internal/quarantine/quarantine.go
+  internal/quarantine/quarantine.go:41 != -> ==  [defn/Load]
+  internal/quarantine/quarantine.go:51 0 -> 1  [defn/Load]
+  internal/quarantine/quarantine.go:51 * -> /  [defn/Load]
+  internal/quarantine/quarantine.go:51 * -> /  [defn/Load]
+  internal/quarantine/quarantine.go:53 0 -> 1  [defn/Load]
+  internal/quarantine/quarantine.go:57 == -> !=  [defn/Load]
+  internal/quarantine/quarantine.go:57 || -> &&  [defn/Load]
+  internal/quarantine/quarantine.go:61 != -> ==  [defn/Load]
+  internal/quarantine/quarantine.go:65 1 -> 0  [defn/Load]
+  internal/quarantine/quarantine.go:66 != -> ==  [defn/Load]
+  internal/quarantine/quarantine.go:67 1 -> 0  [defn/Load]
+  internal/quarantine/quarantine.go:71 != -> ==  [defn/Load]
+  internal/quarantine/quarantine.go:75 0 -> 1  [defn/Load]
+  internal/quarantine/quarantine.go:76 delete !  [defn/Load]
+  internal/quarantine/quarantine.go:80 0 -> 1  [defn/Load]
+  internal/quarantine/quarantine.go:87 != -> ==  [defn/Load]
+  internal/quarantine/quarantine.go:99 == -> !=  [defn/IsBlocked]
+  internal/quarantine/quarantine.go:99 && -> ||  [defn/IsBlocked]
+  internal/quarantine/quarantine.go:99 == -> !=  [defn/IsBlocked]
+  internal/quarantine/quarantine.go:100 true -> false  [defn/IsBlocked]
+  internal/quarantine/quarantine.go:102 != -> ==  [defn/IsBlocked]
+  internal/quarantine/quarantine.go:102 && -> ||  [defn/IsBlocked]
+  internal/quarantine/quarantine.go:102 == -> !=  [defn/IsBlocked]
+  internal/quarantine/quarantine.go:103 true -> false  [defn/IsBlocked]
+  internal/quarantine/quarantine.go:106 false -> true  [defn/IsBlocked]
+Scan: 26 mutation sites in internal/report/report.go
+  internal/report/report.go:62 != -> ==  [defn/Write]
+  internal/report/report.go:63 < -> <=  [defn/Write]
+  internal/report/report.go:65 != -> ==  [defn/Write]
+  internal/report/report.go:66 < -> <=  [defn/Write]
+  internal/report/report.go:68 != -> ==  [defn/Write]
+  internal/report/report.go:69 < -> <=  [defn/Write]
+  internal/report/report.go:71 != -> ==  [defn/Write]
+  internal/report/report.go:72 < -> <=  [defn/Write]
+  internal/report/report.go:74 != -> ==  [defn/Write]
+  internal/report/report.go:75 < -> <=  [defn/Write]
+  internal/report/report.go:77 != -> ==  [defn/Write]
+  internal/report/report.go:78 < -> <=  [defn/Write]
+  internal/report/report.go:80 != -> ==  [defn/Write]
+  internal/report/report.go:81 < -> <=  [defn/Write]
+  internal/report/report.go:83 < -> <=  [defn/Write]
+  internal/report/report.go:87 != -> ==  [defn/Write]
+  internal/report/report.go:94 != -> ==  [defn/Write]
+  internal/report/report.go:102 != -> ==  [defn/Write]
+  internal/report/report.go:106 != -> ==  [defn/Write]
+  internal/report/report.go:110 != -> ==  [defn/Write]
+  internal/report/report.go:114 != -> ==  [defn/Write]
+  internal/report/report.go:131 >= -> >  [defn/ExitCode]
+  internal/report/report.go:132 0 -> 1  [defn/ExitCode]
+  internal/report/report.go:133 == -> !=  [defn/ExitCode]
+  internal/report/report.go:133 0 -> 1  [defn/ExitCode]
+  internal/report/report.go:134 1 -> 0  [defn/ExitCode]
+Scan: 53 mutation sites in internal/xray/manager.go
+  internal/xray/manager.go:49 <= -> <  [defn/Start]
+  internal/xray/manager.go:49 0 -> 1  [defn/Start]
+  internal/xray/manager.go:54 != -> ==  [defn/Start]
+  internal/xray/manager.go:60 != -> ==  [defn/Start]
+  internal/xray/manager.go:65 true -> false  [defn/Start]
+  internal/xray/manager.go:67 != -> ==  [defn/Start]
+  internal/xray/manager.go:74 != -> ==  [defn/Start]
+  internal/xray/manager.go:91 true -> false  [defn/Stop]
+  internal/xray/manager.go:97 > -> >=  [defn/Stop]
+  internal/xray/manager.go:97 0 -> 1  [defn/Stop]
+  internal/xray/manager.go:98 delete -  [defn/Stop]
+  internal/xray/manager.go:105 true -> false  [defn/Stop]
+  internal/xray/manager.go:111 > -> >=  [defn/Stop]
+  internal/xray/manager.go:111 0 -> 1  [defn/Stop]
+  internal/xray/manager.go:112 delete -  [defn/Stop]
+  internal/xray/manager.go:122 != -> ==  [defn/Stop]
+  internal/xray/manager.go:134 == -> !=  [defn-/normalizeWaitErr]
+  internal/xray/manager.go:138 && -> ||  [defn-/normalizeWaitErr]
+  internal/xray/manager.go:139 == -> !=  [defn-/normalizeWaitErr]
+  internal/xray/manager.go:139 || -> &&  [defn-/normalizeWaitErr]
+  internal/xray/manager.go:139 == -> !=  [defn-/normalizeWaitErr]
+  internal/xray/manager.go:159 != -> ==  [defn/Wait]
+  internal/xray/manager.go:162 true -> false  [defn/Wait]
+  internal/xray/manager.go:163 true -> false  [defn/Wait]
+  internal/xray/manager.go:174 == -> !=  [defn-/stop]
+  internal/xray/manager.go:174 || -> &&  [defn-/stop]
+  internal/xray/manager.go:174 == -> !=  [defn-/stop]
+  internal/xray/manager.go:175 != -> ==  [defn-/stop]
+  internal/xray/manager.go:182 > -> >=  [defn-/stop]
+  internal/xray/manager.go:182 0 -> 1  [defn-/stop]
+  internal/xray/manager.go:183 delete -  [defn-/stop]
+  internal/xray/manager.go:190 true -> false  [defn-/stop]
+  internal/xray/manager.go:196 > -> >=  [defn-/stop]
+  internal/xray/manager.go:196 0 -> 1  [defn-/stop]
+  internal/xray/manager.go:197 delete -  [defn-/stop]
+  internal/xray/manager.go:203 true -> false  [defn-/stop]
+  internal/xray/manager.go:206 != -> ==  [defn-/stop]
+  internal/xray/manager.go:210 != -> ==  [defn-/stop]
+  internal/xray/manager.go:220 != -> ==  [defn-/socksPortFromConfig]
+  internal/xray/manager.go:221 0 -> 1  [defn-/socksPortFromConfig]
+  internal/xray/manager.go:229 != -> ==  [defn-/socksPortFromConfig]
+  internal/xray/manager.go:230 0 -> 1  [defn-/socksPortFromConfig]
+  internal/xray/manager.go:233 == -> !=  [defn-/socksPortFromConfig]
+  internal/xray/manager.go:233 && -> ||  [defn-/socksPortFromConfig]
+  internal/xray/manager.go:233 > -> >=  [defn-/socksPortFromConfig]
+  internal/xray/manager.go:233 0 -> 1  [defn-/socksPortFromConfig]
+  internal/xray/manager.go:233 && -> ||  [defn-/socksPortFromConfig]
+  internal/xray/manager.go:233 <= -> <  [defn-/socksPortFromConfig]
+  internal/xray/manager.go:237 0 -> 1  [defn-/socksPortFromConfig]
+  internal/xray/manager.go:247 != -> ==  [defn-/waitReady]
+  internal/xray/manager.go:250 * -> /  [defn-/waitReady]
+  internal/xray/manager.go:251 == -> !=  [defn-/waitReady]
+  internal/xray/manager.go:259 * -> /  [defn-/waitReady]
+
+## bash
+$ bash -n docs/review/evidence/ocvpn-probe-T2P/run-fixtures.sh internal/xray/testdata/fake-xray.sh ocvpn-tests.sh ocvpn.sh packaging/debian/build.sh
+bash -n OK
+
+## gofmt
+$ gofmt -l cmd/ocvpn-probe/main.go cmd/ocvpn-probe/main_test.go internal/cache/cache.go internal/cache/cache_test.go internal/config/config.go internal/config/config_test.go internal/convert/convert.go internal/convert/convert_test.go internal/orchestrator/orchestrator.go internal/orchestrator/orchestrator_test.go internal/output/output.go internal/output/output_test.go internal/ports/allocator.go internal/ports/allocator_test.go internal/probe/probe.go internal/probe/probe_test.go internal/quarantine/quarantine.go internal/quarantine/quarantine_test.go internal/report/report.go internal/report/report_test.go internal/xray/manager.go internal/xray/manager_test.go
+gofmt: clean
+
+## go vet
+$ go vet ./...
+go vet: OK
+
+## go test -race -coverprofile
+$ go test ./... -race -count=1 -coverpkg=./... -coverprofile=.metrics/go-cover.out
+ok  	github.com/OTumanov/ocvpn/cmd/ocvpn-probe	1.419s	coverage: 32.5% of statements in ./...
+ok  	github.com/OTumanov/ocvpn/internal/cache	1.358s	coverage: 10.5% of statements in ./...
+ok  	github.com/OTumanov/ocvpn/internal/config	1.047s	coverage: 13.2% of statements in ./...
+ok  	github.com/OTumanov/ocvpn/internal/convert	2.832s	coverage: 5.6% of statements in ./...
+ok  	github.com/OTumanov/ocvpn/internal/orchestrator	6.244s	coverage: 15.8% of statements in ./...
+ok  	github.com/OTumanov/ocvpn/internal/output	1.095s	coverage: 4.2% of statements in ./...
+ok  	github.com/OTumanov/ocvpn/internal/ports	1.039s	coverage: 1.6% of statements in ./...
+ok  	github.com/OTumanov/ocvpn/internal/probe	1.306s	coverage: 10.5% of statements in ./...
+ok  	github.com/OTumanov/ocvpn/internal/quarantine	1.063s	coverage: 4.5% of statements in ./...
+ok  	github.com/OTumanov/ocvpn/internal/report	1.289s	coverage: 5.4% of statements in ./...
+ok  	github.com/OTumanov/ocvpn/internal/xray	2.850s	coverage: 13.7% of statements in ./...
+go test: PASS
+
+## go tool cover -func
+$ go tool cover -func=.metrics/go-cover.out
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:52:			readSubsFromFile		100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:68:			cacheReadFreshReal		100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:73:			cacheWriteEntryReal		100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:78:			main				100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:86:			run				92.2%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:237:			Convert				100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:245:			Start				80.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:253:			Probe				100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:257:			Allocate			100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:262:			extractHostPort			100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:279:			outcomesToReportEntries		75.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:302:			cacheEntriesToReportEntries	100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:320:			parseURIHostPort		84.2%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:47:			New				100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:54:			DefaultPath			100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:65:			LegacyPath			100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:73:			cacheDisabled			100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:117:			Write				100.0%
+github.com/OTumanov/ocvpn/internal/cache/cache.go:180:			ReadFresh			100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:59:			Parse				100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:126:		parseIntFields			100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:141:		parseDurationFields		100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:159:		validateRequired		100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:174:		resolveInt			100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:198:		resolveDuration			100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:213:		pickString			100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:224:		parseBlocked			100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:237:		defaultCachePath		100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:248:		truthy				100.0%
+github.com/OTumanov/ocvpn/internal/config/config.go:258:		checkReadable			100.0%
+github.com/OTumanov/ocvpn/internal/convert/convert.go:34:		Convert				100.0%
+github.com/OTumanov/ocvpn/internal/convert/convert.go:49:		ConvertConfig			87.5%
+github.com/OTumanov/ocvpn/internal/convert/convert.go:62:		convertInDir			100.0%
+github.com/OTumanov/ocvpn/internal/convert/convert.go:111:		extractProxyOutbound		100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:68:	RunDetailed			100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:121:	Run				100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:160:	newController			100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:175:	runWave				100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:195:	probeOne			98.1%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:279:	outcomes			100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:290:	stopAll				100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:300:	writeTempConfig			100.0%
+github.com/OTumanov/ocvpn/internal/orchestrator/orchestrator.go:321:	patchSocksPort			100.0%
+github.com/OTumanov/ocvpn/internal/output/output.go:49:			Write				100.0%
+github.com/OTumanov/ocvpn/internal/ports/allocator.go:33:		New				100.0%
+github.com/OTumanov/ocvpn/internal/ports/allocator.go:39:		Next				100.0%
+github.com/OTumanov/ocvpn/internal/ports/allocator.go:50:		Listen				100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:41:			Probe				100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:107:			writeSocks5Greeting		100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:112:			readSocks5GreetingReply		100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:123:			writeSocks5Connect		100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:151:			readSocks5ConnectReply		100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:179:			socks5Handshake			100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:192:			parseStatus			100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:204:			classify			100.0%
+github.com/OTumanov/ocvpn/internal/quarantine/quarantine.go:38:		Load				100.0%
+github.com/OTumanov/ocvpn/internal/quarantine/quarantine.go:97:		IsBlocked			100.0%
+github.com/OTumanov/ocvpn/internal/report/report.go:57:			Write				100.0%
+github.com/OTumanov/ocvpn/internal/report/report.go:129:		ExitCode			100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:48:			Start				100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:84:			Stop				100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:133:			normalizeWaitErr		100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:149:			Wait				100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:173:			stop				100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:218:			socksPortFromConfig		100.0%
+github.com/OTumanov/ocvpn/internal/xray/manager.go:243:			waitReady			100.0%
+total:									(statements)			98.5%
