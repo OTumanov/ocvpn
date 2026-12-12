@@ -584,11 +584,11 @@ func TestReadSubsFromFileError(t *testing.T) {
 func TestMainDepsConvertError(t *testing.T) {
 	d := &mainDeps{script: "/usr/local/bin/ocvpn", startup: 400 * time.Millisecond, alloc: ports.New(24000)}
 
-	orig := depConvert
-	depConvert = func(ctx context.Context, script, uri string) (convert.Outbound, error) {
-		return convert.Outbound{}, errors.New("convert error")
+	orig := depConvertConfig
+	depConvertConfig = func(ctx context.Context, script, uri string) ([]byte, convert.Outbound, error) {
+		return nil, convert.Outbound{}, errors.New("convert error")
 	}
-	defer func() { depConvert = orig }()
+	defer func() { depConvertConfig = orig }()
 
 	_, err := d.Convert(context.Background(), "test-uri")
 	if err == nil {
@@ -614,18 +614,18 @@ func TestMainDepsStartError(t *testing.T) {
 func TestMainDepsConvert(t *testing.T) {
 	d := &mainDeps{script: "/usr/local/bin/ocvpn", startup: 400 * time.Millisecond, alloc: ports.New(24000)}
 
-	orig := depConvert
-	depConvert = func(ctx context.Context, script, uri string) (convert.Outbound, error) {
-		return testOutbound(uri), nil
+	orig := depConvertConfig
+	depConvertConfig = func(ctx context.Context, script, uri string) ([]byte, convert.Outbound, error) {
+		return []byte(`{"inbounds":[{"protocol":"socks","port":10808}]}`), testOutbound(uri), nil
 	}
-	defer func() { depConvert = orig }()
+	defer func() { depConvertConfig = orig }()
 
 	out, err := d.Convert(context.Background(), "test-uri")
 	if err != nil {
 		t.Fatalf("Convert: %v", err)
 	}
 	if len(out) == 0 {
-		t.Error("Convert returned empty outbound")
+		t.Error("Convert returned empty config")
 	}
 }
 
@@ -686,5 +686,51 @@ func TestMainDepsAllocate(t *testing.T) {
 	}
 	if port2 != 24001 {
 		t.Errorf("Allocate port = %d, want 24001", port2)
+	}
+}
+
+func TestRunNoValidSentinel(t *testing.T) {
+	subs := validArgs(t)
+	wrote := false
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]string, error) {
+			return nil, orchestrator.ErrNoValid
+		},
+		func(path string, outs []convert.Outbound, prefix string) error {
+			wrote = true
+			if len(outs) != 0 {
+				t.Fatalf("expected empty nodes, got %d", len(outs))
+			}
+			return nil
+		},
+		nil, nil, nil, nil,
+	)
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
+	if code != 1 {
+		t.Fatalf("run() = %d, want 1", code)
+	}
+	if !wrote {
+		t.Fatal("nodes.json not written on no-valid")
+	}
+}
+
+func TestRunReadSubsError(t *testing.T) {
+	orig := readSubsFile
+	readSubsFile = func(string) ([]string, error) { return nil, errors.New("read fail") }
+	defer func() { readSubsFile = orig }()
+	if code := run([]string{"--subs", "x", "--out", "o", "--n", "3"}); code != 2 {
+		t.Fatalf("run() = %d, want 2", code)
+	}
+}
+
+func TestRunWarmStartWriteError(t *testing.T) {
+	origRead, origWrite := cacheReadFresh, outputWrite
+	defer func() { cacheReadFresh, outputWrite = origRead, origWrite }()
+	cacheReadFresh = func(string, string, time.Duration) ([]convert.Outbound, error) {
+		return []convert.Outbound{{Raw: []byte(`{}`)}, {Raw: []byte(`{}`)}, {Raw: []byte(`{}`)}}, nil
+	}
+	outputWrite = func(string, []convert.Outbound, string) error { return errors.New("write fail") }
+	if code := run([]string{"--subs", "x", "--out", "o", "--n", "3", "--validate"}); code != 2 {
+		t.Fatalf("run() = %d, want 2", code)
 	}
 }

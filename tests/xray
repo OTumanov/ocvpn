@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# fake-xray — подмена настоящего xray для E2E-тестов.
+# Запускает fake-xray.py (SOCKS5-прокси на 127.0.0.1) и завершается,
+# оставляя fake-xray.py работать в фоне.
+# Принимает путь к xray-конфигу как первый аргумент
+# (формат: -c <path> или просто <path>).
+set -uo pipefail
+
+CONFIG_PATH=""
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -c) CONFIG_PATH="$2"; shift 2 ;;
+        *) CONFIG_PATH="$1"; shift ;;
+    esac
+done
+
+SOCKS_PORT=$(python3 - "$CONFIG_PATH" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        cfg = json.load(f)
+    for ib in cfg.get("inbounds", []):
+        if ib.get("protocol") == "socks":
+            print(ib["port"])
+            sys.exit(0)
+except Exception:
+    pass
+print("10808")
+PY
+)
+
+if [[ -n "$CONFIG_PATH" ]] && grep -qE '"port": ?(19998|19999)([^0-9]|$)' "$CONFIG_PATH"; then
+    echo "DEAD ${CONFIG_PATH}" >> /tmp/opencode/dead.log
+    exit 1
+fi
+
+exec python3 "$(dirname "$0")/fake-xray.py" "$SOCKS_PORT"

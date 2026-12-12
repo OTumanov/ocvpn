@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# fake-xray — подмена настоящего xray для E2E-тестов.
+# Запускает fake-xray.py (SOCKS5-прокси на 127.0.0.1) и спит.
+set -uo pipefail
+
+CONFIG_PATH="${1:-}"
+
+# Запускаем fake-xray.py с конфигом (извлечёт порт SOCKS)
+python3 "$(dirname "$0")/fake-xray.py" "$CONFIG_PATH" &
+FX_PID=$!
+
+# Спим вечно (имитируем работу xray)
+sleep 3600 &
+wait $!

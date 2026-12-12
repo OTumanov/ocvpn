@@ -17,7 +17,7 @@ func writeConfig(t *testing.T, port int) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(path, []byte(`{"port":`+strconv.Itoa(port)+`}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"inbounds":[{"protocol":"socks","port":`+strconv.Itoa(port)+`}]}`), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 	return path
@@ -204,7 +204,7 @@ func TestSocksPortFromConfigErrors(t *testing.T) {
 	}
 	// valid
 	good := filepath.Join(t.TempDir(), "good.json")
-	if err := os.WriteFile(good, []byte(`{"port":12345}`), 0o600); err != nil {
+	if err := os.WriteFile(good, []byte(`{"inbounds":[{"protocol":"socks","port":12345}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p, err := socksPortFromConfig(good)

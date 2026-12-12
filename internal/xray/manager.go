@@ -186,7 +186,7 @@ func (p *Process) stop(ctxErr error) error {
 	go func() {
 		defer close(done)
 		p.mu.Lock()
-		// MUTANT: Wait removed — процесс остаётся зомби после Stop.
+		p.waitErr = p.cmd.Wait()
 		p.waited = true
 		p.mu.Unlock()
 	}()
@@ -213,24 +213,28 @@ func (p *Process) stop(ctxErr error) error {
 	return err
 }
 
-// socksPortFromConfig reads the listen port from a JSON config file
-// (top-level "port" field). It is used both to pick the readiness dial
-// address and is the same value the fake-xray stub listens on in tests.
+// socksPortFromConfig reads the SOCKS listen port from a JSON config file.
+// It looks for inbounds[].port where protocol == "socks".
 func socksPortFromConfig(path string) (int, error) {
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return 0, fmt.Errorf("read config %s: %w", path, err)
 	}
 	var raw struct {
-		Port int `json:"port"`
+		Inbounds []struct {
+			Protocol string `json:"protocol"`
+			Port     int    `json:"port"`
+		} `json:"inbounds"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return 0, fmt.Errorf("parse config %s: %w", path, err)
 	}
-	if raw.Port <= 0 || raw.Port > 65535 {
-		return 0, fmt.Errorf("config %s: invalid port %d", path, raw.Port)
+	for _, ib := range raw.Inbounds {
+		if ib.Protocol == "socks" && ib.Port > 0 && ib.Port <= 65535 {
+			return ib.Port, nil
+		}
 	}
-	return raw.Port, nil
+	return 0, fmt.Errorf("config %s: no SOCKS inbound port found", path)
 }
 
 // waitReady dial-retrys addr until it accepts or startup elapses / ctx is

@@ -314,7 +314,7 @@ func TestConvertInDirMkdirError(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "home"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := convertInDir(context.Background(), work, "/bin/echo", "vless://x@y:443")
+	_, _, err := convertInDir(context.Background(), work, "/bin/echo", "vless://x@y:443")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -346,5 +346,45 @@ func TestExtractProxyOutboundErrors(t *testing.T) {
 				t.Fatalf("expected ErrConvert, got %v", err)
 			}
 		})
+	}
+}
+
+func TestConvertConfigReturnsFullConfig(t *testing.T) {
+	script := headScript(t)
+	inputs := loadInputs(t)
+	if len(inputs) == 0 {
+		t.Fatal("no inputs")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cfg, out, err := ConvertConfig(ctx, script, inputs[0].URI)
+	if err != nil {
+		t.Fatalf("ConvertConfig: %v", err)
+	}
+	if len(out.Raw) == 0 {
+		t.Fatal("empty outbound")
+	}
+	var doc struct {
+		Inbounds []struct {
+			Protocol string `json:"protocol"`
+		} `json:"inbounds"`
+	}
+	if err := json.Unmarshal(cfg, &doc); err != nil {
+		t.Fatalf("config is not JSON: %v", err)
+	}
+	found := false
+	for _, ib := range doc.Inbounds {
+		if ib.Protocol == "socks" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("full config has no socks inbound")
+	}
+}
+
+func TestConvertConfigEmptyScript(t *testing.T) {
+	if _, _, err := ConvertConfig(context.Background(), "", "vless://x@y:443"); !errors.Is(err, ErrConvert) {
+		t.Fatalf("want ErrConvert, got %v", err)
 	}
 }

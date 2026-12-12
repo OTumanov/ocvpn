@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"strconv"
@@ -409,7 +410,7 @@ func TestWriteTempConfigWriteFileError(t *testing.T) {
 	}
 	defer func() { writeFileFunc = old }()
 
-	if _, err := writeTempConfig([]byte(`{"port":1}`)); err == nil {
+	if _, err := writeTempConfig([]byte(`{"port":1}`), 0); err == nil {
 		t.Fatal("expected error for WriteFile failure")
 	}
 }
@@ -538,7 +539,7 @@ func TestWriteTempConfigErrors(t *testing.T) {
 	configTempBase = "/nonexistent-orchestrator-config-base-xxx"
 	defer func() { configTempBase = oldBase }()
 
-	if _, err := writeTempConfig([]byte(`{"port":1}`)); err == nil {
+	if _, err := writeTempConfig([]byte(`{"port":1}`), 0); err == nil {
 		t.Fatal("expected error for MkdirTemp failure")
 	}
 }
@@ -567,5 +568,68 @@ func TestEarlyStopPreventsProbes(t *testing.T) {
 	t.Logf("debug probeCalls=%d", probeCalls)
 	if probeCalls > 8+2 {
 		t.Fatalf("expected early stop to limit probes to %d, got %d", 8+2, probeCalls)
+	}
+}
+
+func TestPatchSocksPortRewritesSocksOnly(t *testing.T) {
+	out, err := patchSocksPort([]byte(`{"inbounds":[{"protocol":"socks","port":1},{"protocol":"http","port":2}]}`), 777)
+	if err != nil {
+		t.Fatalf("patchSocksPort: %v", err)
+	}
+	var doc struct {
+		Inbounds []struct {
+			Protocol string `json:"protocol"`
+			Port     int    `json:"port"`
+		} `json:"inbounds"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(doc.Inbounds) != 2 {
+		t.Fatalf("inbounds=%d, want 2", len(doc.Inbounds))
+	}
+	if doc.Inbounds[0].Port != 777 {
+		t.Errorf("socks port=%d, want 777", doc.Inbounds[0].Port)
+	}
+	if doc.Inbounds[1].Port != 2 {
+		t.Errorf("http port=%d, want 2 (must stay)", doc.Inbounds[1].Port)
+	}
+}
+
+func TestPatchSocksPortInvalidJSON(t *testing.T) {
+	if _, err := patchSocksPort([]byte("{"), 1); err == nil {
+		t.Fatal("expected error for invalid JSON")
+	}
+}
+
+func TestPatchSocksPortNoInbounds(t *testing.T) {
+	out, err := patchSocksPort([]byte(`{"outbounds":[]}`), 9)
+	if err != nil {
+		t.Fatalf("patchSocksPort: %v", err)
+	}
+	if string(out) == "" {
+		t.Fatal("empty result")
+	}
+}
+
+func TestPatchSocksPortInboundWithoutProtocol(t *testing.T) {
+	out, err := patchSocksPort([]byte(`{"inbounds":[{"port":1}]}`), 9)
+	if err != nil {
+		t.Fatalf("patchSocksPort: %v", err)
+	}
+	if string(out) == "" {
+		t.Fatal("empty result")
+	}
+}
+
+func TestWriteTempConfigInvalidJSON(t *testing.T) {
+	if _, err := writeTempConfig([]byte(`{`), 1); err == nil {
+		t.Fatal("expected error for invalid JSON")
+	}
+}
+
+func TestPatchSocksPortBadInboundsType(t *testing.T) {
+	if _, err := patchSocksPort([]byte(`{"inbounds":1}`), 1); err == nil {
+		t.Fatal("expected error for wrong inbounds type")
 	}
 }

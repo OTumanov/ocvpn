@@ -39,15 +39,10 @@ var (
 	osGetenv        = os.Getenv
 	nowFunc         = time.Now
 
-	depConvert = func(ctx context.Context, script, uri string) (convert.Outbound, error) {
-		return convert.Convert(ctx, script, uri)
-	}
-	depStart = func(ctx context.Context, configPath string, startup time.Duration) (*xray.Process, error) {
-		return xray.Start(ctx, configPath, startup)
-	}
-	depProbe = func(ctx context.Context, socksAddr, url string) (probe.Result, error) {
-		return probe.Probe(ctx, socksAddr, url)
-	}
+	depConvert       = convert.Convert
+	depConvertConfig = convert.ConvertConfig
+	depStart         = xray.Start
+	depProbe         = probe.Probe
 )
 
 func readSubsFromFile(path string) ([]string, error) {
@@ -125,11 +120,18 @@ func run(args []string) int {
 		ProbeURL: cfg.ProbeURL,
 		URIs:     uris,
 	}, d)
+	// 0 валидных → exit 1 (контракт: nodes.json = []).
+	if errors.Is(err, orchestrator.ErrNoValid) || (err == nil && len(valid) == 0) {
+		if cfg.OutPath != "" {
+			_ = outputWrite(cfg.OutPath, nil, cfg.Prefix)
+		}
+		return 1
+	}
+	// Не-Частичная ошибка → rc=2.
 	if err != nil && !errors.Is(err, orchestrator.ErrPartial) {
 		fmt.Fprintf(os.Stderr, "ocvpn-probe: %v\n", err)
 		return 2
 	}
-
 	// Конвертируем принятые URI ещё раз и записываем nodes.json.
 	outs := make([]convert.Outbound, 0, len(valid))
 	for _, uri := range valid {
@@ -169,9 +171,6 @@ func run(args []string) int {
 	if len(valid) >= cfg.N {
 		return 0
 	}
-	if len(valid) == 0 {
-		return 1
-	}
 	return 3
 }
 
@@ -183,11 +182,11 @@ type mainDeps struct {
 }
 
 func (d *mainDeps) Convert(ctx context.Context, uri string) ([]byte, error) {
-	out, err := depConvert(ctx, d.script, uri)
+	configJSON, _, err := depConvertConfig(ctx, d.script, uri)
 	if err != nil {
 		return nil, err
 	}
-	return out.Raw, nil
+	return configJSON, nil
 }
 
 func (d *mainDeps) Start(ctx context.Context, configPath string) (int, func(), error) {

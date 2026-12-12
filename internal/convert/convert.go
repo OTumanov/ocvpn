@@ -40,10 +40,26 @@ func Convert(ctx context.Context, scriptPath string, uri string) (Outbound, erro
 		return Outbound{}, fmt.Errorf("%w: mktemp: %v", ErrConvert, err)
 	}
 	defer os.RemoveAll(work)
-	return convertInDir(ctx, work, scriptPath, uri)
+	outbound, _, err := convertInDir(ctx, work, scriptPath, uri)
+	return outbound, err
 }
 
-func convertInDir(ctx context.Context, work, scriptPath, uri string) (Outbound, error) {
+// ConvertConfig возвращает полный конфиг JSON и outbound[0] из сгенерированного
+// config.json. Нужен для получения порта SOCKS-инбаунда из inbounds[].port.
+func ConvertConfig(ctx context.Context, scriptPath string, uri string) ([]byte, Outbound, error) {
+	if strings.TrimSpace(scriptPath) == "" {
+		return nil, Outbound{}, fmt.Errorf("%w: пустой путь к ocvpn.sh", ErrConvert)
+	}
+	work, err := mkdirTempDir("", "ocvpn-convert-*")
+	if err != nil {
+		return nil, Outbound{}, fmt.Errorf("%w: mktemp: %v", ErrConvert, err)
+	}
+	defer os.RemoveAll(work)
+	outbound, configJSON, err := convertInDir(ctx, work, scriptPath, uri)
+	return configJSON, outbound, err
+}
+
+func convertInDir(ctx context.Context, work, scriptPath, uri string) (outbound Outbound, configJSON []byte, err error) {
 	// HOME/TMPDIR изолируем как в fixture-runner'е T2P: ocvpn.sh читает
 	// ~/.ocvpn-subs-url на source и ставит EXIT trap на TMPDIR.
 	home := filepath.Join(work, "home")
@@ -51,7 +67,7 @@ func convertInDir(ctx context.Context, work, scriptPath, uri string) (Outbound, 
 	cfgDir := filepath.Join(work, "cfg")
 	for _, d := range []string{home, tmp, cfgDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
-			return Outbound{}, fmt.Errorf("%w: mkdir %s: %v", ErrConvert, d, err)
+			return Outbound{}, nil, fmt.Errorf("%w: mkdir %s: %v", ErrConvert, d, err)
 		}
 	}
 
@@ -75,17 +91,21 @@ uri_to_xray "$uri" "$outdir"
 	if err != nil {
 		// Таймаут/отмена контекста — тоже convert_error, но причина сохраняется.
 		if ctx.Err() != nil {
-			return Outbound{}, fmt.Errorf("%w: %w: %s", ErrConvert, ctx.Err(), strings.TrimSpace(string(out)))
+			return Outbound{}, nil, fmt.Errorf("%w: %w: %s", ErrConvert, ctx.Err(), strings.TrimSpace(string(out)))
 		}
-		return Outbound{}, fmt.Errorf("%w: %v: %s", ErrConvert, err, strings.TrimSpace(string(out)))
+		return Outbound{}, nil, fmt.Errorf("%w: %v: %s", ErrConvert, err, strings.TrimSpace(string(out)))
 	}
 
 	cfgPath := filepath.Join(cfgDir, "config.json")
 	b, err := os.ReadFile(cfgPath)
 	if err != nil {
-		return Outbound{}, fmt.Errorf("%w: config.json не создан: %v: %s", ErrConvert, err, strings.TrimSpace(string(out)))
+		return Outbound{}, nil, fmt.Errorf("%w: config.json не создан: %v: %s", ErrConvert, err, strings.TrimSpace(string(out)))
 	}
-	return extractProxyOutbound(b)
+	outbound, err = extractProxyOutbound(b)
+	if err != nil {
+		return Outbound{}, nil, err
+	}
+	return outbound, b, nil
 }
 
 func extractProxyOutbound(cfg []byte) (Outbound, error) {

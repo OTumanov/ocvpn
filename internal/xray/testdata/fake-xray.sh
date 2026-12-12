@@ -39,7 +39,13 @@ fi
 port=$(python3 - "$config" <<'EOF'
 import json, sys
 try:
-    print(json.load(open(sys.argv[1])).get("port", 0))
+    cfg = json.load(open(sys.argv[1]))
+    for ib in cfg.get("inbounds", []):
+        if ib.get("protocol") == "socks":
+            print(ib["port"])
+            break
+    else:
+        print(0)
 except Exception:
     print(0)
 EOF

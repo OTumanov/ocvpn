@@ -4,6 +4,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -16,6 +17,9 @@ import (
 // ErrPartial возвращается, когда валидных нод набралось 1..n−1
 // (частичный успех). bash-мост (T10) трактует это как успех с warn.
 var ErrPartial = errors.New("orchestrator: partial pool")
+
+// ErrNoValid возвращается, когда валидных нод 0 (contract: rc=1, nodes.json=[]).
+var ErrNoValid = errors.New("orchestrator: no valid nodes")
 
 // configTempBase is the base directory for writeTempConfig. It is a var so
 // tests can force MkdirTemp to fail; production uses "".
@@ -67,6 +71,7 @@ func Run(ctx context.Context, cfg Config, deps Deps) ([]string, error) {
 	p := params{n: cfg.N, jobs: cfg.Jobs, limit: limit, probeURL: cfg.ProbeURL}
 
 	c := newController(deps, p, ctx)
+	defer c.stopAll()
 	c.runWave(cfg.URIs[:limit])
 
 	if len(c.results) >= cfg.N {
@@ -78,6 +83,7 @@ func Run(ctx context.Context, cfg Config, deps Deps) ([]string, error) {
 
 	// 0 валидных — одна повторная волна по остатку.
 	c2 := newController(deps, p, ctx)
+	defer c2.stopAll()
 	c2.runWave(cfg.URIs[limit:])
 
 	if len(c2.results) >= cfg.N {
@@ -86,7 +92,7 @@ func Run(ctx context.Context, cfg Config, deps Deps) ([]string, error) {
 	if len(c2.results) > 0 {
 		return c2.results, ErrPartial
 	}
-	return nil, errors.New("no valid nodes")
+	return nil, ErrNoValid
 }
 
 type params struct {
@@ -150,7 +156,7 @@ func (c *controller) probeOne(uri string) {
 	default:
 	}
 
-	_, err := c.deps.Allocate()
+	socksPort, err := c.deps.Allocate()
 	if err != nil {
 		return
 	}
@@ -161,7 +167,7 @@ func (c *controller) probeOne(uri string) {
 		return
 	}
 
-	configPath, err := writeTempConfig(configJSON)
+	configPath, err := writeTempConfig(configJSON, socksPort)
 	if err != nil {
 		return
 	}
@@ -214,7 +220,12 @@ func (c *controller) stopAll() {
 	}
 }
 
-func writeTempConfig(configJSON []byte) (string, error) {
+func writeTempConfig(configJSON []byte, socksPort int) (string, error) {
+	patched, err := patchSocksPort(configJSON, socksPort)
+	if err != nil {
+		return "", err
+	}
+	configJSON = patched
 	dir, err := os.MkdirTemp(configTempBase, "orchestrator-config-*")
 	if err != nil {
 		return "", err
@@ -225,4 +236,36 @@ func writeTempConfig(configJSON []byte) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// patchSocksPort переписывает порт SOCKS-инбаунда в конфиге на уникальный,
+// выданный аллокатором. Без этого все пробы делят один порт и чужой живой
+// xray маскирует мёртвую ноду.
+func patchSocksPort(cfg []byte, port int) ([]byte, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(cfg, &doc); err != nil {
+		return nil, err
+	}
+	if raw, ok := doc["inbounds"]; ok {
+		var inbounds []map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &inbounds); err != nil {
+			return nil, err
+		}
+		newPort := []byte(strconv.Itoa(port))
+		for _, ib := range inbounds {
+			var proto string
+			if p, ok := ib["protocol"]; ok {
+				_ = json.Unmarshal(p, &proto)
+			}
+			if proto == "socks" {
+				ib["port"] = newPort
+			}
+		}
+		// Marshal map/slice of RawMessage cannot fail.
+		nb, _ := json.Marshal(inbounds)
+		doc["inbounds"] = nb
+	}
+	// Marshal map[string]json.RawMessage cannot fail.
+	out, _ := json.Marshal(doc)
+	return out, nil
 }
