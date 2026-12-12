@@ -1031,6 +1031,288 @@ func TestRunSetsXrayBin(t *testing.T) {
 	}
 }
 
+// outboundTags извлекает поле tag из каждого outbound (тест-фикстура testOutbound
+// кладёт URI в tag).
+func outboundTags(t *testing.T, outs []convert.Outbound) []string {
+	t.Helper()
+	tags := make([]string, 0, len(outs))
+	for _, o := range outs {
+		var m map[string]interface{}
+		if err := json.Unmarshal(o.Raw, &m); err != nil {
+			t.Fatalf("unmarshal outbound: %v", err)
+		}
+		tag, _ := m["tag"].(string)
+		tags = append(tags, tag)
+	}
+	return tags
+}
+
+func fiveOutcomesShuffled() []orchestrator.Outcome {
+	return []orchestrator.Outcome{
+		{URI: "uri-d", Class: probe.ClassOK, Latency: 400 * time.Millisecond},
+		{URI: "uri-a", Class: probe.ClassOK, Latency: 100 * time.Millisecond},
+		{URI: "uri-e", Class: probe.ClassOK, Latency: 500 * time.Millisecond},
+		{URI: "uri-b", Class: probe.ClassOK, Latency: 200 * time.Millisecond},
+		{URI: "uri-c", Class: probe.ClassOK, Latency: 300 * time.Millisecond},
+	}
+}
+
+func TestRunLatencyRankingOrder(t *testing.T) {
+	subs := validArgs(t)
+	var writtenOuts []convert.Outbound
+
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{
+				{URI: "uri-slow", Class: probe.ClassOK, Latency: 300 * time.Millisecond},
+				{URI: "uri-fast", Class: probe.ClassOK, Latency: 50 * time.Millisecond},
+				{URI: "uri-mid", Class: probe.ClassOK, Latency: 150 * time.Millisecond},
+			}, nil
+		},
+		func(path string, outs []convert.Outbound, prefix string) error {
+			writtenOuts = outs
+			return nil
+		},
+		nil, nil, nil,
+		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
+			return testOutbound(uri), nil
+		},
+		nil,
+	)
+
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0", code)
+	}
+	got := outboundTags(t, writtenOuts)
+	want := []string{"uri-fast", "uri-mid", "uri-slow"}
+	if len(got) != len(want) {
+		t.Fatalf("written = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("written = %v, want order %v (latency asc)", got, want)
+		}
+	}
+}
+
+func TestRunTrimsToN(t *testing.T) {
+	subs := validArgs(t)
+	var writtenOuts []convert.Outbound
+	var cacheURIs []string
+
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return fiveOutcomesShuffled(), nil
+		},
+		func(path string, outs []convert.Outbound, prefix string) error {
+			writtenOuts = outs
+			return nil
+		},
+		nil,
+		func(path string, v string, e cache.Entry) error {
+			cacheURIs = append(cacheURIs, e.URI)
+			return nil
+		},
+		nil,
+		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
+			return testOutbound(uri), nil
+		},
+		nil,
+	)
+
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0", code)
+	}
+	got := outboundTags(t, writtenOuts)
+	want := []string{"uri-a", "uri-b", "uri-c"}
+	if len(got) != len(want) {
+		t.Fatalf("len(written) = %d, want exactly %d (наименьшие latency)", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("written = %v, want %v", got, want)
+		}
+	}
+	if len(cacheURIs) != 3 {
+		t.Fatalf("cache writes = %d, want 3 (только выбранные)", len(cacheURIs))
+	}
+	for i := range want {
+		if cacheURIs[i] != want[i] {
+			t.Fatalf("cache = %v, want %v (только выбранные, в порядке ранга)", cacheURIs, want)
+		}
+	}
+}
+
+func TestRunFewerThanN(t *testing.T) {
+	subs := validArgs(t)
+	var writtenOuts []convert.Outbound
+
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{
+				{URI: "uri-slow", Class: probe.ClassOK, Latency: 300 * time.Millisecond},
+				{URI: "uri-fast", Class: probe.ClassOK, Latency: 50 * time.Millisecond},
+			}, nil
+		},
+		func(path string, outs []convert.Outbound, prefix string) error {
+			writtenOuts = outs
+			return nil
+		},
+		nil, nil, nil,
+		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
+			return testOutbound(uri), nil
+		},
+		nil,
+	)
+
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
+	if code != 3 {
+		t.Fatalf("run() = %d, want 3 (2 из n=3 — частичный успех)", code)
+	}
+	got := outboundTags(t, writtenOuts)
+	want := []string{"uri-fast", "uri-slow"}
+	if len(got) != len(want) {
+		t.Fatalf("len(written) = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("written = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestRunTieBreakByURI(t *testing.T) {
+	subs := validArgs(t)
+	var writtenOuts []convert.Outbound
+
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return []orchestrator.Outcome{
+				{URI: "uri-e", Class: probe.ClassOK, Latency: 100 * time.Millisecond},
+				{URI: "uri-c", Class: probe.ClassOK, Latency: 100 * time.Millisecond},
+				{URI: "uri-a", Class: probe.ClassOK, Latency: 100 * time.Millisecond},
+				{URI: "uri-d", Class: probe.ClassOK, Latency: 100 * time.Millisecond},
+				{URI: "uri-b", Class: probe.ClassOK, Latency: 100 * time.Millisecond},
+			}, nil
+		},
+		func(path string, outs []convert.Outbound, prefix string) error {
+			writtenOuts = outs
+			return nil
+		},
+		nil, nil, nil,
+		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
+			return testOutbound(uri), nil
+		},
+		nil,
+	)
+
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3"})
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0 (5 валидных ≥ n=3)", code)
+	}
+	got := outboundTags(t, writtenOuts)
+	want := []string{"uri-a", "uri-b", "uri-c"}
+	if len(got) != len(want) {
+		t.Fatalf("len(written) = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("written = %v, want %v (tie-break по URI)", got, want)
+		}
+	}
+}
+
+func TestRunNodesJSONTagsInRankOrder(t *testing.T) {
+	subs := validArgs(t)
+	outPath := filepath.Join(t.TempDir(), "nodes.json")
+
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return fiveOutcomesShuffled(), nil
+		},
+		nil, // outputWrite НЕ мокируем — пишем реальный nodes.json
+		nil, nil, nil,
+		func(ctx context.Context, script string, uri string) (convert.Outbound, error) {
+			raw, err := json.Marshal(map[string]interface{}{
+				"protocol": "vless",
+				"settings": map[string]interface{}{
+					"address": uri,
+					"port":    443,
+					"id":      "11111111-2222-3333-4444-555555555555",
+				},
+			})
+			if err != nil {
+				return convert.Outbound{}, err
+			}
+			return convert.Outbound{Raw: raw}, nil
+		},
+		nil,
+	)
+
+	code := run([]string{"--subs", subs, "--out", outPath, "--n", "3"})
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0", code)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("read nodes.json: %v", err)
+	}
+	var nodes []struct {
+		Tag      string `json:"tag"`
+		Settings struct {
+			Address string `json:"address"`
+		} `json:"settings"`
+	}
+	if err := json.Unmarshal(data, &nodes); err != nil {
+		t.Fatalf("unmarshal nodes.json: %v", err)
+	}
+	if len(nodes) != 3 {
+		t.Fatalf("len(nodes) = %d, want ровно 3", len(nodes))
+	}
+	wantTags := []string{"node-1", "node-2", "node-3"}
+	wantAddr := []string{"uri-a", "uri-b", "uri-c"} // Latency asc: 100, 200, 300
+	for i := range wantTags {
+		if nodes[i].Tag != wantTags[i] {
+			t.Errorf("nodes[%d].tag = %q, want %q", i, nodes[i].Tag, wantTags[i])
+		}
+		if nodes[i].Settings.Address != wantAddr[i] {
+			t.Errorf("nodes[%d].address = %q, want %q", i, nodes[i].Settings.Address, wantAddr[i])
+		}
+	}
+}
+
+func TestRunWarmStartTrimsToN(t *testing.T) {
+	subs := validArgs(t)
+	var writtenOuts []convert.Outbound
+	cacheOuts := make([]convert.Outbound, 0, 5)
+	for _, uri := range []string{"c1", "c2", "c3", "c4", "c5"} {
+		cacheOuts = append(cacheOuts, testOutbound(uri))
+	}
+
+	withDeps(t,
+		nil,
+		func(path string, outs []convert.Outbound, prefix string) error {
+			writtenOuts = outs
+			return nil
+		},
+		func(path string, v string, ttl time.Duration) ([]convert.Outbound, error) {
+			return cacheOuts, nil
+		},
+		nil, nil, nil,
+		nil,
+	)
+
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3", "--validate"})
+	if code != 0 {
+		t.Fatalf("run() = %d, want 0", code)
+	}
+	if len(writtenOuts) != 3 {
+		t.Fatalf("len(written) = %d, want ровно 3 при 5 в кэше", len(writtenOuts))
+	}
+}
+
 func TestFilterUsableOutboundsDropsFixtures(t *testing.T) {
 	good := testOutbound("good")
 	bad := convert.Outbound{Raw: []byte(`{"protocol":"vless","settings":{"address":"1.2.3.4","port":443}}`)}

@@ -1,0 +1,14 @@
+=== RUN   TestRunLatencyRankingOrder
+--- PASS: TestRunLatencyRankingOrder (0.00s)
+=== RUN   TestRunTrimsToN
+--- PASS: TestRunTrimsToN (0.00s)
+=== RUN   TestRunFewerThanN
+--- PASS: TestRunFewerThanN (0.00s)
+=== RUN   TestRunTieBreakByURI
+--- PASS: TestRunTieBreakByURI (0.00s)
+=== RUN   TestRunNodesJSONTagsInRankOrder
+--- PASS: TestRunNodesJSONTagsInRankOrder (0.00s)
+=== RUN   TestRunWarmStartTrimsToN
+--- PASS: TestRunWarmStartTrimsToN (0.00s)
+PASS
+ok  	github.com/OTumanov/ocvpn/cmd/ocvpn-probe	0.015s

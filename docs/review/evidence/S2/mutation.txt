@@ -1,0 +1,32 @@
+# S2 — покомпонентные (pointwise) мутации, по одной, восстановление после каждой.
+# Метод: оригинал сохранён (cp main.go /tmp/opencode/main.go.s2bak), md5 после
+# восстановления совпал: e699666b56d28d1a8c8a1b5f87cbf45b. Полный свип не запускался.
+
+## M1 — убрать сортировку (удалить sort.Slice из selectTopOK)
+Результат: exit=1
+--- FAIL: TestRunLatencyRankingOrder (0.01s)
+--- FAIL: TestRunTrimsToN (0.00s)       written = [uri-d uri-a uri-e], want [uri-a uri-b uri-c]
+--- FAIL: TestRunFewerThanN (0.00s)
+--- FAIL: TestRunTieBreakByURI (0.00s)
+--- FAIL: TestRunNodesJSONTagsInRankOrder (0.00s)
+--- FAIL: TestRunWarmStartTrimsToN — НЕТ (у S2-пути warm-start сортировка не применяется, ожидаемо)
+Вердикт: мутант убит (5 тестов). Восстановлено.
+
+## M2 — убрать обрезку до N (`if len(ok) > n { ok = ok[:n] }`)
+Команда: go test ./cmd/ocvpn-probe/ -run 'TestRunTrimsToN|TestRunTieBreakByURI|TestRunNodesJSONTagsInRankOrder|TestRunWarmStartTrimsToN' -count=1
+Результат: exit=1
+--- FAIL: TestRunTrimsToN (0.00s)       len(written) = 5, want exactly 3
+--- FAIL: TestRunTieBreakByURI (0.00s)  len(written) = 5, want 3
+--- FAIL: TestRunNodesJSONTagsInRankOrder (0.00s)  len(nodes) = 5, want ровно 3
+Вердикт: мутант убит (3 теста). Восстановлено.
+Замечание: TestRunWarmStartTrimsToN НЕ ловит M2 — обрезка warm-старта отдельная
+(в блоке кэша), мутация применялась только к selectTopOK. Warm-start обрезка
+покрыта своим тестом (RED до правки: len(written)=5).
+
+## M3 — обратный tie-break по URI (`ok[i].URI < ok[j].URI` -> `>`)
+Команда: go test ./cmd/ocvpn-probe/ -run 'TestRunTieBreakByURI' -count=1
+Результат: exit=1
+--- FAIL: TestRunTieBreakByURI (0.00s)  written = [uri-e uri-d uri-c], want [uri-a uri-b uri-c] (tie-break по URI)
+Вердикт: мутант убит (1 тест). Восстановлено.
+
+После всех мутантов: md5 совпал с бэкапом, `go test -race ./cmd/... -count=1` → ok, `gofmt -l cmd/` пусто, `go vet ./cmd/...` → exit 0.

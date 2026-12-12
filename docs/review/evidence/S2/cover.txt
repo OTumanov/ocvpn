@@ -1,0 +1,17 @@
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:37:	debugf				50.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:62:	readSubsFromFile		100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:78:	cacheReadFreshReal		100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:83:	cacheWriteEntryReal		100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:88:	main				100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:96:	run				92.9%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:263:	Convert				100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:279:	Start				87.5%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:289:	Probe				100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:301:	Allocate			100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:310:	selectTopOK			100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:330:	extractHostPort			100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:347:	outcomesToReportEntries		75.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:370:	cacheEntriesToReportEntries	100.0%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:388:	parseURIHostPort		84.2%
+github.com/OTumanov/ocvpn/cmd/ocvpn-probe/main.go:426:	filterUsableOutbounds		100.0%
+total:							(statements)			93.2%

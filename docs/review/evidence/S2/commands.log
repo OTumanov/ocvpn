@@ -1,0 +1,19 @@
+# S2 — команды и exit-коды (порядок выполнения)
+set -o pipefail использовался всюду; `go test` exit-коды снимались напрямую.
+
+1. mkdir -p docs/review/evidence/S2        # ok
+2. go test ./cmd/ocvpn-probe/ -run 'TestRunLatencyRankingOrder|TestRunTrimsToN|TestRunFewerThanN|TestRunTieBreakByURI|TestRunNodesJSONTagsInRankOrder|TestRunWarmStartTrimsToN' -count=1
+   → RED, exit=1 (см. RED.txt)
+3. Правка cmd/ocvpn-probe/main.go: selectTopOK + вызов; warm-start обрезка до N; кэш по selected.
+4. go test ./cmd/ocvpn-probe/ -run '<те же 6 тестов>' -v -count=1
+   → GREEN, exit=0 (см. GREEN.txt)
+5. gofmt -l cmd/ocvpn-probe/               → пусто, exit=0
+6. go vet ./cmd/...                        → exit=0
+7. go test -race ./cmd/... -count=1        → ok github.com/OTumanov/ocvpn/cmd/ocvpn-probe 1.151s, exit=0
+8. go test ./cmd/ocvpn-probe/ -coverprofile=/tmp/opencode/s2-cover.out -count=1 && go tool cover -func=/tmp/opencode/s2-cover.out
+   → total: (statements) 93.2% (≥90%), selectTopOK 100.0% (см. cover.txt)
+9. Мутации M1–M3 (см. mutation.txt), каждая: бэкап → точечная правка → go test -run → exit=1 → восстановление из бэкапа → md5 проверен.
+10. crapper ./cmd/ocvpn-probe/ → selectTopOK CRAP 5.0; run 35.4 (см. ниже), dryer → «No duplicate candidates found»; .metrics/crap.edn и dry.edn восстановлены из HEAD (git show HEAD:... > file).
+11. Финальная проверка после восстановления: go test -race ./cmd/... -count=1 → ok; gofmt -l cmd/ пусто; go vet ./cmd/... → exit 0.
+
+Не трогалось: internal/orchestrator (S1), internal/probe (S3a — в дереве параллельно идут его правки, в git status видны чужие M/??: internal/probe/*, docs/review/evidence/S3a/, target/), ocvpn.sh, nodes.json, сервис/iptables/xray.

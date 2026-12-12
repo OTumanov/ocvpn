@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -120,7 +121,12 @@ func run(args []string) int {
 		}
 		debugf("warm cache=%s entries=%d err=%v", cfg.CachePath, len(outs), err)
 		if err == nil && len(outs) >= cfg.N {
-			if err := outputWrite(cfg.OutPath, outs, cfg.Prefix); err != nil {
+			selected := outs
+			if len(selected) > cfg.N {
+				// nodes.json ровно N (в кэше латентность не хранится — ранжирование warm-старта в S4).
+				selected = selected[:cfg.N]
+			}
+			if err := outputWrite(cfg.OutPath, selected, cfg.Prefix); err != nil {
 				fmt.Fprintf(os.Stderr, "ocvpn-probe: write nodes.json: %v\n", err)
 				return 2
 			}
@@ -162,14 +168,18 @@ func run(args []string) int {
 		}
 	}
 
-	// Конвертируем принятые URI ещё раз и записываем nodes.json.
+	// Ранжирование: только ClassOK, Latency asc (tie-break по URI), не более cfg.N.
+	selected := selectTopOK(outcomes, cfg.N)
+
+	// Конвертируем только выбранные и записываем nodes.json (ровно len(outs) ≤ N).
 	var outs []convert.Outbound
 	validCount := 0
 	for _, o := range outcomes {
-		if o.Class != probe.ClassOK {
-			continue
+		if o.Class == probe.ClassOK {
+			validCount++
 		}
-		validCount++
+	}
+	for _, o := range selected {
 		out, err := convertConvert(ctx, cfg.Script, o.URI)
 		if err != nil {
 			continue // битый URI — пропускаем
@@ -182,13 +192,10 @@ func run(args []string) int {
 		return 2
 	}
 
-	// Запись в кэш (если не отключена).
+	// Запись в кэш (если не отключена): только выбранные ноды.
 	if osGetenv("OCVPN_CACHE") != "0" && cfg.CachePath != "" {
 		ts := nowFunc().Unix()
-		for _, o := range outcomes {
-			if o.Class != probe.ClassOK {
-				continue
-			}
+		for _, o := range selected {
 			out, err := convertConvert(ctx, cfg.Script, o.URI)
 			if err != nil {
 				continue
@@ -295,6 +302,28 @@ func (d *mainDeps) Allocate() (int, error) {
 	p, err := d.alloc.Next()
 	debugf("alloc port=%d err=%v", p, err)
 	return p, err
+}
+
+// selectTopOK возвращает ClassOK outcomes, отсортированные по Latency asc
+// (при равной Latency — по URI), не более n. Порядок ранга = порядок в nodes.json
+// (теги prefix+1..N присваивает output.Write по порядку среза).
+func selectTopOK(outcomes []orchestrator.Outcome, n int) []orchestrator.Outcome {
+	ok := make([]orchestrator.Outcome, 0, len(outcomes))
+	for _, o := range outcomes {
+		if o.Class == probe.ClassOK {
+			ok = append(ok, o)
+		}
+	}
+	sort.Slice(ok, func(i, j int) bool {
+		if ok[i].Latency == ok[j].Latency {
+			return ok[i].URI < ok[j].URI
+		}
+		return ok[i].Latency < ok[j].Latency
+	})
+	if len(ok) > n {
+		ok = ok[:n]
+	}
+	return ok
 }
 
 // extractHostPort извлекает address и port из JSON outbound'а.
