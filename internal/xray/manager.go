@@ -45,6 +45,9 @@ type Process struct {
 // (read from the config file) until startup elapses.
 // On success it returns a *Process; on failure it kills the group,
 // removes the temp dir and returns an error.
+// Bin — путь к бинарю xray (переопределяется из --xray/env XRAY_BIN).
+var Bin = "xray"
+
 func Start(ctx context.Context, configPath string, startup time.Duration) (*Process, error) {
 	if startup <= 0 {
 		return nil, errors.New("startup: must be > 0")
@@ -61,7 +64,7 @@ func Start(ctx context.Context, configPath string, startup time.Duration) (*Proc
 		return nil, fmt.Errorf("tmpdir: %w", err)
 	}
 
-	cmd := exec.CommandContext(ctx, "xray", "-c", configPath)
+	cmd := exec.CommandContext(ctx, Bin, "-c", configPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	if err := cmd.Start(); err != nil {

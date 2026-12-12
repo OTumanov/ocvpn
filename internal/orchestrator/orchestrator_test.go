@@ -591,8 +591,8 @@ func TestPatchSocksPortRewritesSocksOnly(t *testing.T) {
 	if doc.Inbounds[0].Port != 777 {
 		t.Errorf("socks port=%d, want 777", doc.Inbounds[0].Port)
 	}
-	if doc.Inbounds[1].Port != 2 {
-		t.Errorf("http port=%d, want 2 (must stay)", doc.Inbounds[1].Port)
+	if doc.Inbounds[1].Port == 2 || doc.Inbounds[1].Port == 777 {
+		t.Errorf("http port=%d must be moved off the original/conflicting port", doc.Inbounds[1].Port)
 	}
 }
 

@@ -686,3 +686,34 @@ func TestWriteSocks5GreetingWriteFail(t *testing.T) {
 		t.Errorf("greeting = %v, want %v", buf, want)
 	}
 }
+
+func TestProbeHTTPS(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+	}))
+	defer srv.Close()
+	socks := socks5Stub(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res, err := Probe(ctx, socks, srv.URL+"/ok")
+	if err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+	if res.Class != ClassOK || res.Status != 200 {
+		t.Fatalf("class=%v status=%d, want ok/200", res.Class, res.Status)
+	}
+}
+
+func TestProbeTLSHandshakeFailure(t *testing.T) {
+	srv := testServer(t)
+	defer srv.Close()
+	socks := socks5Stub(t)
+	target := "https" + srv.URL[len("http"):] // https на plain-HTTP сервер
+	res, err := Probe(context.Background(), socks, target+"/ok")
+	if err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+	if res.Class != ClassDead {
+		t.Fatalf("class=%v, want dead on TLS failure", res.Class)
+	}
+}

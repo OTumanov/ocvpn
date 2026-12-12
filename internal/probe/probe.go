@@ -6,6 +6,7 @@ package probe
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -81,17 +82,30 @@ func Probe(ctx context.Context, socksAddr, targetURL string) (Result, error) {
 		return result, nil
 	}
 
+	// HTTPS: оборачиваем туннель в TLS (иначе plain GET к :443 даёт dead).
+	var rw io.ReadWriter = conn
+	if u.Scheme == "https" {
+		if deadline, ok := ctx.Deadline(); ok {
+			_ = conn.SetDeadline(deadline)
+		}
+		tlsConn := tls.Client(conn, &tls.Config{ServerName: host, InsecureSkipVerify: true})
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			return result, nil
+		}
+		rw = tlsConn
+	}
+
 	// HTTP GET через установленный SOCKS5-туннель. Любая транспортная
 	// ошибка записи всплывёт при последующем чтении статуса.
 	request := "GET " + u.RequestURI() + " HTTP/1.1\r\nHost: " + targetAddr +
 		"\r\nConnection: close\r\n\r\n"
-	_, _ = conn.Write([]byte(request))
+	_, _ = rw.Write([]byte(request))
 
 	// чтение статусной строки ограничено оставшимся временем контекста
 	if deadline, ok := ctx.Deadline(); ok {
 		conn.SetReadDeadline(deadline)
 	}
-	br := bufio.NewReader(conn)
+	br := bufio.NewReader(rw)
 	line, err := br.ReadString('\n')
 	if err != nil {
 		return result, nil // таймаут/сброс/молчание → dead

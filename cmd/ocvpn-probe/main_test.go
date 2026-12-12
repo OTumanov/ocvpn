@@ -979,3 +979,53 @@ func TestRunReportWriteError(t *testing.T) {
 		t.Fatalf("run() = %d, want 2 (report write error)", code)
 	}
 }
+
+func TestMainDepsProbeTimeout(t *testing.T) {
+	orig := depProbe
+	defer func() { depProbe = orig }()
+	depProbe = func(ctx context.Context, socksAddr, url string) (probe.Result, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Fatal("probe ctx has no deadline")
+		}
+		return probe.Result{Class: probe.ClassDead}, nil
+	}
+	d := &mainDeps{timeout: 3 * time.Second}
+	if _, err := d.Probe(context.Background(), "127.0.0.1:1", "http://x"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMainDepsConvertTimeout(t *testing.T) {
+	orig := depConvertConfig
+	defer func() { depConvertConfig = orig }()
+	depConvertConfig = func(ctx context.Context, script, uri string) ([]byte, convert.Outbound, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Fatal("convert ctx has no deadline")
+		}
+		return []byte("{}"), convert.Outbound{}, nil
+	}
+	d := &mainDeps{script: "/bin/echo"}
+	if _, err := d.Convert(context.Background(), "vless://x@y:1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunSetsXrayBin(t *testing.T) {
+	origBin := xray.Bin
+	defer func() { xray.Bin = origBin }()
+	subs := validArgs(t)
+	withDeps(t,
+		func(ctx context.Context, cfg orchestrator.Config, deps orchestrator.Deps) ([]orchestrator.Outcome, error) {
+			return nil, orchestrator.ErrNoValid
+		},
+		func(string, []convert.Outbound, string) error { return nil },
+		nil, nil, nil, nil, nil,
+	)
+	code := run([]string{"--subs", subs, "--out", "nodes.json", "--n", "3", "--xray", "/tmp/custom-xray"})
+	if code != 1 {
+		t.Fatalf("run=%d, want 1", code)
+	}
+	if xray.Bin != "/tmp/custom-xray" {
+		t.Fatalf("xray.Bin=%q, want /tmp/custom-xray", xray.Bin)
+	}
+}

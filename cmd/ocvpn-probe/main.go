@@ -120,9 +120,12 @@ func run(args []string) int {
 	}
 
 	// Основной прогон через оркестратор.
+	if cfg.XrayPath != "" {
+		xray.Bin = cfg.XrayPath
+	}
 	ctx := context.Background()
 	alloc := ports.New(24000)
-	d := &mainDeps{script: cfg.Script, startup: cfg.Startup, alloc: alloc}
+	d := &mainDeps{script: cfg.Script, startup: cfg.Startup, timeout: cfg.Timeout, alloc: alloc}
 
 	outcomes, err := orchestratorRun(ctx, orchestrator.Config{
 		N:        cfg.N,
@@ -231,10 +234,17 @@ func run(args []string) int {
 type mainDeps struct {
 	script  string
 	startup time.Duration
+	timeout time.Duration
 	alloc   *ports.Allocator
 }
 
 func (d *mainDeps) Convert(ctx context.Context, uri string) ([]byte, error) {
+	// Зависший конвертер (bash) не должен вешать весь прогон.
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+	}
 	configJSON, _, err := depConvertConfig(ctx, d.script, uri)
 	if err != nil {
 		return nil, err
@@ -251,6 +261,12 @@ func (d *mainDeps) Start(ctx context.Context, configPath string) (int, func(), e
 }
 
 func (d *mainDeps) Probe(ctx context.Context, socksAddr, url string) (probe.Result, error) {
+	// Один probe не должен висеть дольше --timeout (connect+read).
+	if _, ok := ctx.Deadline(); !ok && d.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d.timeout)
+		defer cancel()
+	}
 	return depProbe(ctx, socksAddr, url)
 }
 

@@ -112,7 +112,7 @@ func RunDetailed(ctx context.Context, cfg Config, deps Deps) ([]Outcome, error) 
 		outcomes := c2.outcomes()
 		return outcomes, ErrPartial
 	}
-	return nil, ErrNoValid
+	return append(c.outcomes(), c2.outcomes()...), ErrNoValid
 }
 
 // Run выполняет одну (или две при 0 валидных) волну проб и возвращает URI
@@ -328,14 +328,19 @@ func patchSocksPort(cfg []byte, port int) ([]byte, error) {
 		if err := json.Unmarshal(raw, &inbounds); err != nil {
 			return nil, err
 		}
-		newPort := []byte(strconv.Itoa(port))
+		next := port + 1000
 		for _, ib := range inbounds {
 			var proto string
 			if p, ok := ib["protocol"]; ok {
 				_ = json.Unmarshal(p, &proto)
 			}
 			if proto == "socks" {
-				ib["port"] = newPort
+				ib["port"] = []byte(strconv.Itoa(port))
+			} else {
+				// http/redirect тоже должны слушать свободные порты, иначе
+				// xray не стартует рядом с чужим xray на 10808/10809.
+				ib["port"] = []byte(strconv.Itoa(next))
+				next += 1000
 			}
 		}
 		// Marshal map/slice of RawMessage cannot fail.
