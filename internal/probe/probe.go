@@ -10,9 +10,9 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -35,6 +35,97 @@ type Result struct {
 // socksVersion — версия протокола SOCKS5.
 const socksVersion = 5
 
+// maxBodyBytes — предел тела ответа (api.ipify.org / ipinfo.io отвечают < 4 КиБ).
+const maxBodyBytes = 1 << 20
+
+// openTunnel открывает TCP-соединение к SOCKS5-прокси, выполняет приветствие
+// и CONNECT к host:port; для https оборачивает туннель в TLS.
+// Deadline контекста (если есть) применяется к соединению сразу — он ограничивает
+// handshake, запись и чтение. Возвращает готовую к работе rw и cleanup-функцию,
+// закрывающую соединение и фоновое ожидание отмены контекста.
+// Любая ошибка возвращается вызывающему (fail-open решает он).
+func openTunnel(ctx context.Context, socksAddr, host, port string, https bool) (io.ReadWriter, func(), error) {
+	// connect: общий контекст ограничивает установку TCP-соединения с прокси
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", socksAddr)
+	if err != nil {
+		return nil, nil, err
+	}
+	// При отмене контекста закрываем соединение, чтобы блокирующие чтения
+	// вернулись с ошибкой.
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			conn.Close()
+		case <-done:
+			return
+		}
+	}()
+	cleanup := func() {
+		close(done)
+		conn.Close()
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+
+	// SOCKS5 приветствие + CONNECT к цели через прокси.
+	if err := socks5Handshake(conn, host, port); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+
+	// HTTPS: оборачиваем туннель в TLS (иначе plain GET к :443 даёт ошибку).
+	if !https {
+		return conn, cleanup, nil
+	}
+	tlsConn := tls.Client(conn, &tls.Config{ServerName: host, InsecureSkipVerify: true})
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return tlsConn, cleanup, nil
+}
+
+// socksGet выполняет HTTP GET через SOCKS5-туннель (no-auth) с общим
+// контекстом на connect+read и возвращает статус и тело ответа.
+// Любые сетевые/протокольные ошибки возвращаются вызывающему (fail-open
+// решает он). Для https туннель оборачивается в TLS.
+func socksGet(ctx context.Context, socksAddr string, u *url.URL) (int, []byte, error) {
+	host := u.Hostname()
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+	rw, cleanup, err := openTunnel(ctx, socksAddr, host, port, u.Scheme == "https")
+	if err != nil {
+		return 0, nil, err
+	}
+	defer cleanup()
+
+	// HTTP GET через установленный SOCKS5-туннель. Ошибку записи
+	// не проверяем: по TCP она всплывёт при последующем чтении ответа
+	// (ECONNRESET/EOF), которое обрабатывается ниже.
+	targetAddr := net.JoinHostPort(host, port)
+	request := "GET " + u.RequestURI() + " HTTP/1.1\r\nHost: " + targetAddr +
+		"\r\nConnection: close\r\n\r\n"
+	_, _ = rw.Write([]byte(request))
+
+	resp, err := http.ReadResponse(bufio.NewReader(rw), &http.Request{Method: http.MethodGet})
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
+	if err != nil {
+		return 0, nil, err
+	}
+	return resp.StatusCode, body, nil
+}
+
 // Probe выполняет HTTP GET через SOCKS5-прокси (no-auth) с общим контекстом
 // на connect+read. Все сетевые неудачи и таймауты оформляются как Result с
 // ClassDead; не-nil ошибка возвращается только при необратимом отказе до
@@ -47,71 +138,10 @@ func Probe(ctx context.Context, socksAddr, targetURL string) (Result, error) {
 	if err != nil {
 		return result, err
 	}
-	host := u.Hostname()
-	port := u.Port()
-	if port == "" {
-		port = "80"
-		if u.Scheme == "https" {
-			port = "443"
-		}
-	}
-	targetAddr := net.JoinHostPort(host, port)
-
-	// connect: общий контекст ограничивает установку TCP-соединения с прокси
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", socksAddr)
-	if err != nil {
-		return result, nil // недоступен прокси → dead
-	}
-	defer conn.Close()
-
-	// При отмене контекста закрываем соединение, чтобы блокирующие чтения
-	// вернулись с ошибкой и мы отнесли пробу к dead.
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			conn.Close()
-		case <-done:
-			return
-		}
-	}()
-	defer close(done)
-
-	// SOCKS5 приветствие + CONNECT к цели через прокси.
-	if err := socks5Handshake(conn, host, port); err != nil {
-		return result, nil
-	}
-
-	// HTTPS: оборачиваем туннель в TLS (иначе plain GET к :443 даёт dead).
-	var rw io.ReadWriter = conn
-	if u.Scheme == "https" {
-		if deadline, ok := ctx.Deadline(); ok {
-			_ = conn.SetDeadline(deadline)
-		}
-		tlsConn := tls.Client(conn, &tls.Config{ServerName: host, InsecureSkipVerify: true})
-		if err := tlsConn.HandshakeContext(ctx); err != nil {
-			return result, nil
-		}
-		rw = tlsConn
-	}
-
-	// HTTP GET через установленный SOCKS5-туннель. Любая транспортная
-	// ошибка записи всплывёт при последующем чтении статуса.
-	request := "GET " + u.RequestURI() + " HTTP/1.1\r\nHost: " + targetAddr +
-		"\r\nConnection: close\r\n\r\n"
-	_, _ = rw.Write([]byte(request))
-
-	// чтение статусной строки ограничено оставшимся временем контекста
-	if deadline, ok := ctx.Deadline(); ok {
-		conn.SetReadDeadline(deadline)
-	}
-	br := bufio.NewReader(rw)
-	line, err := br.ReadString('\n')
+	status, _, err := socksGet(ctx, socksAddr, u)
 	if err != nil {
 		return result, nil // таймаут/сброс/молчание → dead
 	}
-
-	status := parseStatus(line)
 	result.Status = status
 	result.Class = classify(status)
 	result.Latency = time.Since(start)
@@ -201,18 +231,6 @@ func socks5Handshake(conn net.Conn, host, port string) error {
 		return err
 	}
 	return readSocks5ConnectReply(conn)
-}
-
-func parseStatus(line string) int {
-	parts := strings.Fields(line)
-	if len(parts) < 2 {
-		return 000
-	}
-	n, err := strconv.Atoi(parts[1])
-	if err != nil {
-		return 000
-	}
-	return n
 }
 
 func classify(status int) Class {

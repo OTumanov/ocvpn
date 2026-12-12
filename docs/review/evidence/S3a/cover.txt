@@ -1,0 +1,27 @@
+$ go test ./internal/probe -race -count=1
+ok  	github.com/OTumanov/ocvpn/internal/probe	1.992s
+rc=0
+
+$ go test ./internal/probe -coverprofile=docs/review/evidence/S3a/cover.out -count=1
+ok  	github.com/OTumanov/ocvpn/internal/probe	0.744s	coverage: 100.0% of statements
+rc=0
+$ go tool cover -func=docs/review/evidence/S3a/cover.out
+github.com/OTumanov/ocvpn/internal/probe/geo.go:28:	getBody		100.0%
+github.com/OTumanov/ocvpn/internal/probe/geo.go:44:	ProbeExitIP		100.0%
+github.com/OTumanov/ocvpn/internal/probe/geo.go:58:	ProbeCountry		100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:47:	openTunnel		100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:94:	socksGet		100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:133:	Probe		100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:151:	writeSocks5Greeting	100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:156:	readSocks5GreetingReply	100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:167:	writeSocks5Connect	100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:195:	readSocks5ConnectReply	100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:223:	socks5Handshake		100.0%
+github.com/OTumanov/ocvpn/internal/probe/probe.go:236:	classify		100.0%
+total:						(statements)		100.0%
+rc=0
+
+$ gofmt -l internal/probe
+gofmt rc=0
+$ go vet ./internal/probe
+vet rc=0

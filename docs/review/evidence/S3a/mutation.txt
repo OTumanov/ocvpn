@@ -1,0 +1,79 @@
+S3a — pointwise мутанты (geo.go), один за раз, restore после каждого.
+Бэкапы: /tmp/opencode/s3a-verify/geo.go.bak (текущая сессия), /tmp/opencode/s3a/ (предыдущая).
+geo.go после каждой мутации восстановлен; md5 после restore: 1314610ee6c9c499454e356eb884bb0a.
+
+Pre-flight (тесты зелёные перед мутацией):
+$ go test ./internal/probe -count=1
+ok  	github.com/OTumanov/ocvpn/internal/probe	0.718s
+rc=0
+
+=== Mutant M1: не сохранять cc (запрошено задачей: "не сохранять cc") ===
+sed: return parsed.Country, parsed.IP, nil -> return "", parsed.IP, nil
+$ go test ./internal/probe -run "Country" -count=1
+--- FAIL: TestProbeCountryOK (0.00s)
+    --- FAIL: TestProbeCountryOK/plain (0.00s)
+        geo_test.go:174: cc = "", want "DE"
+    --- FAIL: TestProbeCountryOK/tls (0.00s)
+        geo_test.go:174: cc = "", want "DE"
+FAIL
+FAIL	github.com/OTumanov/ocvpn/internal/probe	rc=1
+→ МУТАНТ УБИТ (restore; md5 совпал)
+Повторно проверено в текущей сессии после усиления 500-тестов: rc=1, те же FAIL.
+
+=== Mutant M2a: игнорировать ошибку getBody в ProbeExitIP ("игнор ошибки") ===
+python: body, err := getBody(ctx, socksAddr, exitIPURL) + if err != nil {...}
+     → body, _ := getBody(...) // MUTANT
+$ go test ./internal/probe -run 'ExitIP' -count=1
+--- FAIL: TestProbeExitIP500 (0.00s)
+    geo_test.go:102: error "ipify: invalid ip \"\"" does not identify HTTP 500
+FAIL
+FAIL	github.com/OTumanov/ocvpn/internal/probe	rc=1
+→ МУТАНТ УБИТ (restore; md5 совпал)
+Примечание: убит ТОЛЬКО после усиления TestProbeExitIP500 — тест теперь
+требует, чтобы ошибка идентифицировала HTTP 500 (strings.Contains "500").
+До усиления тест проверял лишь err != nil, и мутант был эквивалентен
+(пустое тело → ParseIP("") → ошибка, как и раньше).
+
+=== Mutant M2b: игнорировать ошибку getBody в ProbeCountry ("игнор ошибки") ===
+python: body, err := getBody(ctx, socksAddr, ipinfoURL) + if err != nil {...}
+     → body, _ := getBody(...) // MUTANT
+$ go test ./internal/probe -run 'Country' -count=1
+--- FAIL: TestProbeCountry500 (0.00s)
+    geo_test.go:209: error "ipinfo: invalid json: unexpected end of JSON input" does not identify HTTP 500
+FAIL
+FAIL	github.com/OTumanov/ocvpn/internal/probe
+rc=1
+→ МУТАНТ УБИТ (restore; md5 совпал)
+Примечание: аналогично M2a — убит после усиления TestProbeCountry500
+(ошибка должна идентифицировать HTTP 500).
+
+=== Mutant M2c (прежняя M2b): игнорировать статус не-2xx в getBody ===
+if status < 200 || status >= 300 {  →  if false { // MUTANT: status not checked
+$ go test ./internal/probe -run "500" -count=1
+--- FAIL: TestProbeExitIP500 (0.00s)
+    geo_test.go:98: want error on HTTP 500, got nil
+--- FAIL: TestProbeCountry500 (0.00s)
+    geo_test.go:201: want error on HTTP 500, got nil
+FAIL
+FAIL	github.com/OTumanov/ocvpn/internal/probe	rc=1
+→ МУТАНТ УБИТ (restore; verify: ok 0.735s)
+(Тест-строки в выводе относятся к версии тестов до усиления assertion'ов;
+после усиления тест падает ещё раньше, на том же условии.)
+
+=== Mutant M3 (bonus): глотать ошибку json.Unmarshal ===
+_ = json.Unmarshal(body, &parsed) // MUTANT: error swallowed
+$ go test ./internal/probe -run "Country" -count=1
+--- FAIL: TestProbeCountryBadJSON (0.00s)
+    geo_test.go:214: error "ipinfo: empty country" does not identify bad json
+FAIL
+FAIL	github.com/OTumanov/ocvpn/internal/probe	rc=1
+→ МУТАНТ УБИТ (restore; verify: ok 0.770s)
+
+Итог: оба запрошенных класса убиты — M1 ("не сохранять cc"),
+M2a/M2b ("игнор ошибки getBody в обоих пробах") + M2c (статус не-2xx),
+M3 бонусом. Эквивалентного выжившего мутанта больше нет: ранее M2
+считался эквивалентным, но усиление 500-тестов сделало его убиваемым;
+эквивалентных мутантов, признанных тестами, не осталось.
+Усиленные тесты: TestProbeExitIP500 / TestProbeCountry500 теперь требуют,
+чтобы ошибка содержала "500" (err идентифицирует причину отказа).
+Post-mutation verify: go test ./internal/probe -race -count=1 → ok 1.992s, rc=0.

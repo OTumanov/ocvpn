@@ -1,0 +1,32 @@
+$ crapper internal/probe   (прогон A — до усиления 500-тестов)
+===========
+Languages: go
+
+Function                       Namespace                                  CC    Cov%     CRAP
+---------------------------------------------------------------------------------------------
+readSocks5ConnectReply         github.com/OTumanov/ocvpn/internal/probe    9 100.0%      9.0
+openTunnel                     github.com/OTumanov/ocvpn/internal/probe    8 100.0%      8.0
+writeSocks5Connect             github.com/OTumanov/ocvpn/internal/probe    8 100.0%      8.0
+classify                       github.com/OTumanov/ocvpn/internal/probe    6 100.0%      6.0
+socksGet                       github.com/OTumanov/ocvpn/internal/probe    6 100.0%      6.0
+getBody                        github.com/OTumanov/ocvpn/internal/probe    5 100.0%      5.0
+ProbeCountry                   github.com/OTumanov/ocvpn/internal/probe    4 100.0%      4.0
+readSocks5GreetingReply        github.com/OTumanov/ocvpn/internal/probe    4 100.0%      4.0
+socks5Handshake                github.com/OTumanov/ocvpn/internal/probe    4 100.0%      4.0
+Probe                          github.com/OTumanov/ocvpn/internal/probe    3 100.0%      3.0
+ProbeExitIP                    github.com/OTumanov/ocvpn/internal/probe    3 100.0%      3.0
+writeSocks5Greeting            github.com/OTumanov/ocvpn/internal/probe    1 100.0%      1.0
+Wrote /home/it-2/ocvpn-probe/.metrics/crap.edn
+crapper rc=0
+
+$ dryer internal/probe --threshold 0.8
+Wrote /home/it-2/ocvpn-probe/.metrics/dry.edn
+No duplicate candidates found.
+dryer rc=0
+
+Примечание (сессия B): crapper/dryer перепрогнаны после усиления 500-тестов —
+идентичный вывод (функции пакета не менялись; изменились только тесты).
+.metrics/crap.edn и .metrics/dry.edn после прогонов восстановлены из HEAD
+(git show HEAD:... > file), как и в S2: файлы вне скоупа задачи
+(разрешено только internal/probe/* и docs/review/evidence/S3a/).
+Реальный гейт: CRAP max 9.0 < 10, дублей >= 0.8 нет, покрытие 100%.

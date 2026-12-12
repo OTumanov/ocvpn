@@ -1,0 +1,41 @@
+# S3a — команды и exit-коды (порядок выполнения; set -o pipefail где есть pipe)
+# Два прогона: (A) прежний — TDD RED→GREEN + crapper/dryer; (B) текущий — независимая
+# верификация и усиление 500-тестов. RED.txt/GREEN.txt — из (A); свежий прогон — в этом файле.
+
+## A. Исходный цикл (записано в RED.txt / GREEN.txt)
+1. go test ./internal/probe -run 'ExitIP|Country' -count=1
+   → RED, rc=1 (undefined: exitIPURL / ProbeExitIP — геотестов ещё нет реализации)
+2. реализация internal/probe/geo.go (+ рефакторинг probe.go: выделены openTunnel/socksGet,
+   http.ReadResponse вместо ручного разбора строки статуса)
+3. go test ./internal/probe -count=1
+   → ok 0.718s, rc=0 (GREEN.txt)
+
+## B. Независимая верификация (текущая сессия)
+4. go test ./internal/probe -race -count=1
+   → ok 1.818–1.992s, rc=0
+5. gofmt -l internal/probe                              → пусто, rc=0
+6. go vet ./internal/probe                              → rc=0
+7. go test ./internal/probe -coverprofile=docs/review/evidence/S3a/cover.out -count=1
+   → ok 0.744s, coverage: 100.0% of statements, rc=0 (cover.txt, cover.out)
+8. Тесты усилены: TestProbeExitIP500 / TestProbeCountry500 + strings.Contains(err, "500")
+   (нужно было, чтобы буквальный мутант «игнор ошибки» был убиваемым; см. mutation.txt)
+9. go test ./internal/probe -run '500' -count=1 -v      → PASS (plain+TLS не затронуты), rc=0
+10. Мутации M2a (ProbeExitIP игнор err), M2b (ProbeCountry игнор err), M1 (cc не сохранён):
+    каждая — backup → точечная правка → go test -run → rc=1 (мутант убит) → restore → md5 совпал.
+    Детали и логи: mutation.txt; логи: /tmp/opencode/s3a-verify/{m1,m2a,m2b}.log
+11. crapper internal/probe   → max CRAP 9.0 (<10); ProbeCountry 4.0; rc=0 (tools.txt)
+12. dryer internal/probe --threshold 0.8 → No duplicate candidates found; rc=0 (tools.txt)
+13. .metrics/crap.edn и .metrics/dry.edn восстановлены из HEAD
+    (git show HEAD:... > file — конвенция репо, см. evidence/S2/commands.log п.10);
+    иначе diff выходит за рамки задачи (разрешено только internal/probe/* и docs/review/evidence/S3a/).
+
+Итоговое состояние (git status --short):
+ M internal/probe/probe.go        (рефакторинг под переиспользование: openTunnel/socksGet, http.ReadResponse)
+ M internal/probe/probe_test.go   (удалён TestParseStatus вместе с parseStatus; остальные тесты без изменений)
+?? internal/probe/geo.go          (ProbeExitIP / ProbeCountry — новые)
+?? internal/probe/geo_test.go     (тесты geo; socks5Stub переиспользуется из probe_test.go)
+?? docs/review/evidence/S3a/      (evidence)
+?? target/                        (untracked, НЕ мой, не трогал)
+
+Не трогалось: ocvpn.sh, cmd/, orchestrator/cache/report, сервис/iptables/xray, tests/lib.sh.
+Live-проверки не выполнялись (VPN владельца выключен; тесты только на stub 127.0.0.1).

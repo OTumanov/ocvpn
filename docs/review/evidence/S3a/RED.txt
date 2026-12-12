@@ -1,0 +1,16 @@
+$ go test ./internal/probe -run 'ExitIP|Country' -count=1
+# github.com/OTumanov/ocvpn/internal/probe [github.com/OTumanov/ocvpn/internal/probe.test]
+internal/probe/geo_test.go:63:19: undefined: exitIPURL
+internal/probe/geo_test.go:64:15: undefined: ProbeExitIP
+internal/probe/geo_test.go:76:17: undefined: exitIPURL
+internal/probe/geo_test.go:80:12: undefined: ProbeExitIP
+internal/probe/geo_test.go:94:17: undefined: exitIPURL
+internal/probe/geo_test.go:95:15: undefined: ProbeExitIP
+internal/probe/geo_test.go:103:17: undefined: exitIPURL
+internal/probe/geo_test.go:104:15: undefined: ProbeExitIP
+internal/probe/geo_test.go:110:17: undefined: exitIPURL
+internal/probe/geo_test.go:111:15: undefined: ProbeExitIP
+internal/probe/geo_test.go:111:15: too many errors
+FAIL	github.com/OTumanov/ocvpn/internal/probe [build failed]
+FAIL
+rc=1

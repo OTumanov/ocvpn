@@ -1,0 +1,3 @@
+$ go test ./internal/probe -count=1
+ok  	github.com/OTumanov/ocvpn/internal/probe	0.718s
+rc=0

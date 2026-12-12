@@ -455,27 +455,6 @@ func TestReadSocks5ConnectReply(t *testing.T) {
 	}
 }
 
-func TestParseStatus(t *testing.T) {
-	if v := parseStatus("HTTP/1.1 200 OK\r\n"); v != 200 {
-		t.Errorf("200: got %d", v)
-	}
-	if v := parseStatus("HTTP/1.1 451 \r\n"); v != 451 {
-		t.Errorf("451: got %d", v)
-	}
-	if v := parseStatus("garbage\r\n"); v != 000 {
-		t.Errorf("garbage: got %d", v)
-	}
-	if v := parseStatus("HTTP/1.1 \r\n"); v != 000 {
-		t.Errorf("no code: got %d", v)
-	}
-	if v := parseStatus(""); v != 000 {
-		t.Errorf("empty: got %d", v)
-	}
-	if v := parseStatus("HTTP/1.1 notanumber \r\n"); v != 000 {
-		t.Errorf("not a number: got %d", v)
-	}
-}
-
 func TestClassify(t *testing.T) {
 	cases := []struct {
 		st   int
