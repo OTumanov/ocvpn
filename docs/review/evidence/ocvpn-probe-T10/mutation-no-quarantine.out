@@ -1,0 +1,7 @@
+FAIL: quarantine: вызван ровно 1 раз (want=[1] got=[0])
+FAIL: quarantine: host h1.example
+FAIL: quarantine: reason передан
+FAIL: quarantine: hours=GEO_QUARANTINE_HOURS
+FAIL: rc3+quarantine: вызван 1 раз (want=[1] got=[0])
+FAIL: rc3+quarantine: hb.example
+Итог: PASS=46 FAIL=6

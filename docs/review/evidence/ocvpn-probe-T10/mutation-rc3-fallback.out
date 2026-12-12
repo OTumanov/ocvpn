@@ -1,0 +1,4 @@
+FAIL: rc3: nodes.json принят (2 ноды) (want=[2] got=[5])
+FAIL: rc3+quarantine: вызван 1 раз (want=[1] got=[0])
+FAIL: rc3+quarantine: hb.example
+Итог: PASS=49 FAIL=3

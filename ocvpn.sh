@@ -837,6 +837,68 @@ node_probe_ok() {
     return 1
 }
 
+_OCVPN_PROBE_REVALIDATE_BIN=""
+_OCVPN_PROBE_REVALIDATE_SUBS=""
+_OCVPN_PROBE_REVALIDATE_OUT=""
+_OCVPN_PROBE_REVALIDATE_N=""
+_OCVPN_PROBE_REVALIDATE_PREFIX=""
+_OCVPN_PROBE_REVALIDATE_REPORT=""
+
+ocvpn_probe_quarantine_from_report() {
+    local report="$1"
+    [[ -r "$report" ]] || return 0
+    local host port exit_ip reason
+    while IFS=$'\t' read -r host port exit_ip reason; do
+        [[ -n "$host" && -n "$port" ]] || continue
+        quarantine_add "$host" "$port" "$exit_ip" "${reason:-geo-block}" "$GEO_QUARANTINE_HOURS"
+    done < <(python3 - "$report" <<'PQ'
+import json, sys
+try:
+    rows = json.load(open(sys.argv[1], encoding='utf-8'))
+except Exception:
+    sys.exit(0)
+if not isinstance(rows, list):
+    sys.exit(0)
+for r in rows:
+    if not isinstance(r, dict):
+        continue
+    if r.get('class') != 'blocked_country':
+        continue
+    host = str(r.get('host', ''))
+    port = str(r.get('port', ''))
+    exit_ip = str(r.get('exit_ip', ''))
+    reason = str(r.get('reason', '')).replace('\t', ' ').replace('\n', ' ')
+    if not host or not port:
+        continue
+    print('\t'.join([host, port, exit_ip, reason]))
+PQ
+    )
+}
+
+ocvpn_probe_schedule_revalidate() {
+    _OCVPN_PROBE_REVALIDATE_BIN="$1"
+    _OCVPN_PROBE_REVALIDATE_SUBS="$2"
+    _OCVPN_PROBE_REVALIDATE_OUT="$3"
+    _OCVPN_PROBE_REVALIDATE_N="$4"
+    _OCVPN_PROBE_REVALIDATE_PREFIX="$5"
+    _OCVPN_PROBE_REVALIDATE_REPORT="$6"
+}
+
+ocvpn_probe_bg_revalidate() {
+    [[ -n "${_OCVPN_PROBE_REVALIDATE_BIN:-}" ]] || return 0
+    [[ -x "$_OCVPN_PROBE_REVALIDATE_BIN" ]] || { _OCVPN_PROBE_REVALIDATE_BIN=""; return 0; }
+    local bin="$_OCVPN_PROBE_REVALIDATE_BIN" subs="$_OCVPN_PROBE_REVALIDATE_SUBS"
+    local out="$_OCVPN_PROBE_REVALIDATE_OUT" n="$_OCVPN_PROBE_REVALIDATE_N"
+    local prefix="$_OCVPN_PROBE_REVALIDATE_PREFIX" report="$_OCVPN_PROBE_REVALIDATE_REPORT"
+    _OCVPN_PROBE_REVALIDATE_BIN=""
+    _OCVPN_PROBE_REVALIDATE_SUBS=""
+    _OCVPN_PROBE_REVALIDATE_OUT=""
+    _OCVPN_PROBE_REVALIDATE_N=""
+    _OCVPN_PROBE_REVALIDATE_PREFIX=""
+    _OCVPN_PROBE_REVALIDATE_REPORT=""
+    ( "$bin" --validate --cache-ttl 0 --subs "$subs" --out "$out" --n "$n" --prefix "$prefix" --report "$report" >/dev/null 2>&1 ) &
+}
+
 build_balanced_nodes() {
     local subs_file="$1" out="$2" n="${3:-}"
     [[ -r "$subs_file" ]] || { err "balanced: нет файла подписок $subs_file"; return 1; }
@@ -855,6 +917,36 @@ build_balanced_nodes() {
     else
         candidate_pool "$subs_file" > "$pool"
     fi
+
+    local _probe_bin=""
+    if [[ "${OCVPN_PROBE_BIN+x}" == "x" ]]; then
+        _probe_bin="${OCVPN_PROBE_BIN}"
+    elif [[ -x /usr/local/bin/ocvpn-probe ]]; then
+        _probe_bin="/usr/local/bin/ocvpn-probe"
+    fi
+    if [[ -n "$_probe_bin" && -x "$_probe_bin" ]]; then
+        local _probe_cands="$work/cands.txt"
+        candidate_pool "$subs_file" > "$_probe_cands" || true
+        local _probe_rc=0
+        "$_probe_bin" --subs "$_probe_cands" --out "$out" --n "$n" --prefix "$prefix" --report "$work/report.json" || _probe_rc=$?
+        case "$_probe_rc" in
+            0)
+                ocvpn_probe_quarantine_from_report "$work/report.json"
+                case "$prefix" in gnode-*) ;; *) ocvpn_probe_schedule_revalidate "$_probe_bin" "$_probe_cands" "$out" "$n" "$prefix" "$work/report.revalidate.json" ;; esac
+                return 0
+                ;;
+            3)
+                warn "ocvpn-probe: частичный пул (rc=3)"
+                ocvpn_probe_quarantine_from_report "$work/report.json"
+                case "$prefix" in gnode-*) ;; *) ocvpn_probe_schedule_revalidate "$_probe_bin" "$_probe_cands" "$out" "$n" "$prefix" "$work/report.revalidate.json" ;; esac
+                return 0
+                ;;
+            *)
+                warn "ocvpn-probe: rc=$_probe_rc — откат на bash-путь"
+                ;;
+        esac
+    fi
+
     while IFS= read -r url; do
         [[ -z "$url" ]] && continue
         if (( got >= n )); then break; fi
@@ -2663,6 +2755,7 @@ rebuild_balanced_pool() {
             reset_opencode_conns
             reset_opencode_conns_later
             mark_version_ok
+            ocvpn_probe_bg_revalidate
             return 0
         fi
         warn "balanced: API-swap не удался/мало нод — рестарт xray"
@@ -2689,6 +2782,7 @@ rebuild_balanced_pool() {
     reset_opencode_conns
     reset_opencode_conns_later
     mark_version_ok
+    ocvpn_probe_bg_revalidate
     return 0
 }
 
@@ -2791,6 +2885,7 @@ run_balanced() {
     ACTIVE_EXIT_IP=""
     activate_current || return 1
     export OCVPN_BALANCED_ACTIVE=1
+    ocvpn_probe_bg_revalidate
     start_watch_if_enabled
     supervise_balanced
 }
