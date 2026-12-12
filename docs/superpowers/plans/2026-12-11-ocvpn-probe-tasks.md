@@ -266,3 +266,26 @@
 Итог T12: холодный 1983 мс (≤3 с), тёплый **4–5 мс** (≤2 с, при уникальных host:port),
 live — NOT MEASURED (VPN выключен владельцем), эквивалентность на стенде — PASS,
 сирот/портов нет, gate rc=0.
+
+## 7. Полный перебор (v2, после решений владельца)
+
+Решения: jobs=12, тормоз n*4, гео fail-open, RU/BY только по явной стране.
+
+- **S1 (critical, full): оркестратор без окна.** Убрать `limit=max(n*2,10)` и
+  волну 2; оставить тормоз `n*4` валидных; **останавливать xray каждой пробы**
+  сразу после probe (per-probe stop, идемпотентный); outcomes для всех опрошенных.
+  Тесты: полный перебор всех кандидатов, тормоз, отсутствие утечек xray, ≤N в nodes.
+- **S2 (full): ранжирование.** Сортировать OK по latency, теги по порядку,
+  `nodes.json` ровно N лучших; тест на фикстурах.
+- **S3 (critical, full): гео fail-open + RU/BY.** Exit IP + страна через ipinfo
+  (таймаут 2 с) только для OK; страна в RU/BY → `blocked_country`, не в пул,
+  карантин через bash; geo не блокирует при ошибке. Тесты: RU-стаб, fail-open,
+  report.entry.
+- **S4 (full): кэш v2.** Entry+latency/country, upsert, V=2, warm топ-n по latency;
+  миграция старого кэша отбрасывается. Тесты: upsert, старая версия, порядок.
+- **S5 (full): фильтры и хук.** Go: дедуп host:port + `--quarantine` + `--blocked`;
+  хук передаёт `--jobs 12 --timeout ... --quarantine ... --blocked RU,BY`.
+- **S6 (full): закрыть mutation-survivors.** Тесты: negative exitIP, port=0, дубли
+  hosts, `-F` в setup_routes, удалить мёртвый `waited`.
+- **S7 (full): e2e + приёмка.** Обновить e2e под полный перебор, замеры 60 нод
+  (jobs=12 ≤30 с), gate rc=0, live-проверка.
