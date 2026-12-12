@@ -27,8 +27,9 @@ type fakeDeps struct {
 	probeCalls    int32
 	startCalls    int32
 	stopped       int32
-	stops         []func()
 	stopsMu       sync.Mutex
+	liveStops     int
+	maxLiveStops  int
 	allocateErr   bool
 	allocateCalls int32
 	nextPort      int32
@@ -57,15 +58,21 @@ func (f *fakeDeps) Start(ctx context.Context, configPath string) (int, func(), e
 	port := int(atomic.AddInt32(&f.nextPort, 1)) + 24000
 	atomic.AddInt32(&f.startCalls, 1)
 	stopped := false
+	f.stopsMu.Lock()
+	f.liveStops++
+	if f.liveStops > f.maxLiveStops {
+		f.maxLiveStops = f.liveStops
+	}
+	f.stopsMu.Unlock()
 	stop := func() {
 		if !stopped {
 			stopped = true
 			atomic.AddInt32(&f.stopped, 1)
+			f.stopsMu.Lock()
+			f.liveStops--
+			f.stopsMu.Unlock()
 		}
 	}
-	f.stopsMu.Lock()
-	f.stops = append(f.stops, stop)
-	f.stopsMu.Unlock()
 	return port, stop, nil
 }
 
@@ -109,63 +116,131 @@ func (f *fakeDeps) stopCount() int32 {
 	return atomic.LoadInt32(&f.stopped)
 }
 
-func TestEarlyStop(t *testing.T) {
+func (f *fakeDeps) maxLive() int {
+	f.stopsMu.Lock()
+	defer f.stopsMu.Unlock()
+	return f.maxLiveStops
+}
+
+func countClass(outcomes []Outcome, class probe.Class) int {
+	n := 0
+	for _, o := range outcomes {
+		if o.Class == class {
+			n++
+		}
+	}
+	return n
+}
+
+func TestFullSweepProbesAllCandidates(t *testing.T) {
 	f := &fakeDeps{
 		probeResults: map[string]probe.Result{},
 	}
-	uris := make([]string, 10)
+	uris := make([]string, 60)
 	for i := range uris {
 		uris[i] = strconv.Itoa(i)
+		f.probeResults["127.0.0.1:"+strconv.Itoa(24001+i)] = probe.Result{Status: 000, Class: probe.ClassDead}
 	}
-	f.probeResults["127.0.0.1:24001"] = probe.Result{Status: 200, Class: probe.ClassOK}
-	f.probeResults["127.0.0.1:24002"] = probe.Result{Status: 200, Class: probe.ClassOK}
 
 	ctx := context.Background()
-	result, err := Run(ctx, Config{N: 2, Jobs: 8, URIs: uris, ProbeURL: "https://example.com"}, f)
-	if err != nil {
-		t.Fatalf("Run: %v", err)
+	outcomes, err := RunDetailed(ctx, Config{N: 2, Jobs: 12, URIs: uris, ProbeURL: "https://example.com"}, f)
+	if !errors.Is(err, ErrNoValid) {
+		t.Fatalf("RunDetailed: expected ErrNoValid, got %v", err)
 	}
-	if len(result) != 2 {
-		t.Fatalf("expected 2 results, got %d: %v", len(result), result)
+	if probeCalls := atomic.LoadInt32(&f.probeCalls); probeCalls != 60 {
+		t.Fatalf("probe calls = %d, want 60 (полный перебор)", probeCalls)
 	}
-
-	probeCalls := atomic.LoadInt32(&f.probeCalls)
-	t.Logf("debug probeCalls=%d", probeCalls)
-	if probeCalls > 8+2 {
-		t.Fatalf("probe calls = %d, want <= %d (jobs+2)", probeCalls, 8+2)
+	if len(outcomes) != 60 {
+		t.Fatalf("outcomes = %d, want 60 (по одному на кандидата)", len(outcomes))
 	}
-
-	stopped := f.stopCount()
-	if stopped < 1 {
-		t.Fatalf("expected at least 1 stop() call, got %d", stopped)
+	for i, o := range outcomes {
+		if o.Class != probe.ClassDead {
+			t.Fatalf("outcomes[%d].Class = %q, want dead", i, o.Class)
+		}
 	}
 }
 
-func TestProbeCallsBounded(t *testing.T) {
+func TestBrakeStopsAfterFourNValid(t *testing.T) {
 	f := &fakeDeps{
+		probeDelay:   30 * time.Millisecond,
 		probeResults: map[string]probe.Result{},
 	}
-	uris := make([]string, 10)
+	const total = 50
+	uris := make([]string, total)
 	for i := range uris {
 		uris[i] = strconv.Itoa(i)
 		f.probeResults["127.0.0.1:"+strconv.Itoa(24001+i)] = probe.Result{Status: 200, Class: probe.ClassOK}
 	}
 
 	ctx := context.Background()
-	result, err := Run(ctx, Config{N: 2, Jobs: 8, URIs: uris, ProbeURL: "https://example.com"}, f)
+	outcomes, err := RunDetailed(ctx, Config{N: 2, Jobs: 8, URIs: uris, ProbeURL: "https://example.com"}, f)
 	if err != nil {
-		t.Fatalf("Run: %v", err)
+		t.Fatalf("RunDetailed: %v", err)
 	}
-	if len(result) != 2 {
-		t.Fatalf("expected 2 results, got %d", len(result))
+	okCount := countClass(outcomes, probe.ClassOK)
+	if okCount < 8 {
+		t.Fatalf("ok outcomes = %d, want >= 8 (n*4 тормоз)", okCount)
 	}
-	probeCalls := atomic.LoadInt32(&f.probeCalls)
-	if probeCalls > 10 {
-		t.Fatalf("probe calls = %d, want <= 10", probeCalls)
+	if got := atomic.LoadInt32(&f.probeCalls); got >= total {
+		t.Fatalf("probe calls = %d, want < %d (тормоз должен остановить перебор)", got, total)
+	}
+	if len(outcomes) != okCount {
+		t.Fatalf("outcomes = %d, want %d (все записанные — валидные)", len(outcomes), okCount)
 	}
 }
 
-func TestWave2FindsLiveNode(t *testing.T) {
+func TestProbeOneBrakeCancelsContext(t *testing.T) {
+	f := &fakeDeps{
+		probeResults: map[string]probe.Result{},
+	}
+	for i := 0; i < 4; i++ {
+		f.probeResults["127.0.0.1:"+strconv.Itoa(24001+i)] = probe.Result{Status: 200, Class: probe.ClassOK}
+	}
+	// n=1 → тормоз на 4 валидных.
+	c := newController(f, params{n: 1, jobs: 1, probeURL: "http://x"}, context.Background())
+	for i := 0; i < 3; i++ {
+		c.probeOne("uri-" + strconv.Itoa(i))
+		if c.ctx.Err() != nil {
+			t.Fatalf("ctx cancelled after %d hits, want brake at 4", i+1)
+		}
+	}
+	c.probeOne("uri-3")
+	if c.ctx.Err() == nil {
+		t.Fatal("ctx not cancelled after 4th valid (n*4 brake)")
+	}
+	c.probeOne("uri-4")
+	if got := len(c.outcomeRecords); got != 4 {
+		t.Fatalf("outcomeRecords = %d, want 4 (5-я проба не должна быть опрошена)", got)
+	}
+}
+
+func TestFullSweepStopsXrayImmediately(t *testing.T) {
+	f := &fakeDeps{
+		probeResults: map[string]probe.Result{},
+	}
+	const total = 40
+	uris := make([]string, total)
+	for i := range uris {
+		uris[i] = strconv.Itoa(i)
+		res := probe.Result{Status: 200, Class: probe.ClassOK}
+		if i%2 == 1 {
+			res = probe.Result{Status: 000, Class: probe.ClassDead}
+		}
+		f.probeResults["127.0.0.1:"+strconv.Itoa(24001+i)] = res
+	}
+
+	ctx := context.Background()
+	_, _ = Run(ctx, Config{N: 5, Jobs: 5, URIs: uris, ProbeURL: "https://example.com"}, f)
+
+	if got := f.stopCount(); got != atomic.LoadInt32(&f.startCalls) {
+		t.Fatalf("stop() calls = %d, want %d (каждый xray остановлен)", got, f.startCalls)
+	}
+	if maxLive := f.maxLive(); maxLive > 5 {
+		t.Fatalf("одновременно живых stop() = %d, want <= jobs (5); не должно расти с числом кандидатов", maxLive)
+	}
+}
+
+func TestFullSweepFindsLateNode(t *testing.T) {
 	f := &fakeDeps{
 		probeResults: map[string]probe.Result{},
 	}
@@ -177,24 +252,28 @@ func TestWave2FindsLiveNode(t *testing.T) {
 		f.probeResults["127.0.0.1:"+strconv.Itoa(24001+i)] = probe.Result{Status: 000, Class: probe.ClassDead}
 	}
 	f.probeResults["127.0.0.1:"+strconv.Itoa(24001+10)] = probe.Result{Status: 200, Class: probe.ClassOK}
+	f.probeResults["127.0.0.1:"+strconv.Itoa(24001+11)] = probe.Result{Status: 000, Class: probe.ClassDead}
 
 	ctx := context.Background()
-	result, err := Run(ctx, Config{N: 1, Jobs: 8, URIs: uris, ProbeURL: "https://example.com"}, f)
+	// jobs=1: порт выдаётся в порядке запуска — детерминированная привязка URI↔port.
+	outcomes, err := RunDetailed(ctx, Config{N: 1, Jobs: 1, URIs: uris, ProbeURL: "https://example.com"}, f)
 	if err != nil {
-		t.Fatalf("Run: %v", err)
+		t.Fatalf("RunDetailed: %v", err)
 	}
-	if len(result) != 1 {
-		t.Fatalf("expected 1 result, got %v", result)
+	if got := atomic.LoadInt32(&f.probeCalls); got != 12 {
+		t.Fatalf("probe calls = %d, want 12 (один проход по всем)", got)
+	}
+	if len(outcomes) != 12 {
+		t.Fatalf("outcomes = %d, want 12", len(outcomes))
 	}
 	found := false
-	for _, u := range []string{uris[10], uris[11]} {
-		if result[0] == u {
+	for _, o := range outcomes {
+		if o.Class == probe.ClassOK && o.URI == uris[10] {
 			found = true
-			break
 		}
 	}
 	if !found {
-		t.Fatalf("result %q not in [%s %s]", result[0], uris[10], uris[11])
+		t.Fatalf("ok outcome for %s not found in %v", uris[10], outcomes)
 	}
 }
 
@@ -415,7 +494,7 @@ func TestWriteTempConfigWriteFileError(t *testing.T) {
 	}
 }
 
-func TestWave2Partial(t *testing.T) {
+func TestPartialSuccessFullSweep(t *testing.T) {
 	f := &fakeDeps{
 		probeResults: map[string]probe.Result{},
 	}
@@ -423,18 +502,18 @@ func TestWave2Partial(t *testing.T) {
 	for i := range uris {
 		uris[i] = "uri-" + strconv.Itoa(100+i)
 	}
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 12; i++ {
 		f.probeResults["127.0.0.1:"+strconv.Itoa(24001+i)] = probe.Result{Status: 000, Class: probe.ClassDead}
 	}
 	f.probeResults["127.0.0.1:"+strconv.Itoa(24001+10)] = probe.Result{Status: 200, Class: probe.ClassOK}
 
 	ctx := context.Background()
-	result, err := Run(ctx, Config{N: 2, Jobs: 8, URIs: uris, ProbeURL: "https://example.com"}, f)
+	outcomes, err := RunDetailed(ctx, Config{N: 2, Jobs: 8, URIs: uris, ProbeURL: "https://example.com"}, f)
 	if !errors.Is(err, ErrPartial) {
 		t.Fatalf("expected ErrPartial, got %v", err)
 	}
-	if len(result) != 1 {
-		t.Fatalf("expected 1 result, got %v", result)
+	if len(outcomes) != 12 {
+		t.Fatalf("outcomes = %d, want 12 (один проход по всем)", len(outcomes))
 	}
 }
 
@@ -544,30 +623,38 @@ func TestWriteTempConfigErrors(t *testing.T) {
 	}
 }
 
-func TestEarlyStopPreventsProbes(t *testing.T) {
+func TestInterruptedProbesLeaveNoOutcome(t *testing.T) {
+	block := make(chan struct{})
 	f := &fakeDeps{
-		probeDelay:   5 * time.Second,
+		probeBlock:   block,
 		probeResults: map[string]probe.Result{},
 	}
-	uris := make([]string, 50)
-	for i := range uris {
-		uris[i] = strconv.Itoa(i)
-		f.probeResults["127.0.0.1:"+strconv.Itoa(24001+i)] = probe.Result{Status: 200, Class: probe.ClassOK}
-	}
+	uris := []string{"uri-0", "uri-1"}
 
-	ctx := context.Background()
-	result, err := Run(ctx, Config{N: 2, Jobs: 8, URIs: uris, ProbeURL: "https://example.com"}, f)
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if len(result) != 2 {
-		t.Fatalf("expected 2 results, got %d", len(result))
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
 
-	probeCalls := atomic.LoadInt32(&f.probeCalls)
-	t.Logf("debug probeCalls=%d", probeCalls)
-	if probeCalls > 8+2 {
-		t.Fatalf("expected early stop to limit probes to %d, got %d", 8+2, probeCalls)
+	outcomes, err := RunDetailed(ctx, Config{N: 1, Jobs: 1, URIs: uris, ProbeURL: "https://example.com"}, f)
+	if err == nil {
+		t.Fatal("expected error on context cancellation")
+	}
+	if len(outcomes) != 0 {
+		t.Fatalf("outcomes = %v, want 0 (прерванные пробы не записываются, main пометит skipped)", outcomes)
+	}
+}
+
+func TestProbeOneSkipsWhenContextCancelled(t *testing.T) {
+	f := &fakeDeps{
+		probeResults: map[string]probe.Result{},
+	}
+	c := newController(f, params{n: 1, jobs: 1, probeURL: "http://x"}, context.Background())
+	c.cancel()
+	c.probeOne("uri-0")
+	if got := len(c.outcomeRecords); got != 0 {
+		t.Fatalf("outcomeRecords = %d, want 0 (кандидат не опрошен → skipped в отчёте)", got)
+	}
+	if got := atomic.LoadInt32(&f.probeCalls); got != 0 {
+		t.Fatalf("probeCalls = %d, want 0", got)
 	}
 }
 
@@ -634,26 +721,14 @@ func TestPatchSocksPortBadInboundsType(t *testing.T) {
 	}
 }
 
-func TestProbeOneOKWhenPoolFull(t *testing.T) {
-	f := &fakeDeps{probeResults: map[string]probe.Result{
-		"127.0.0.1:24001": {Status: 200, Class: probe.ClassOK},
-	}}
-	c := newController(f, params{n: 1, jobs: 1, limit: 1, probeURL: "http://x"}, context.Background())
-	c.results = []string{"already"}
-	c.probeOne("second")
-	if len(c.results) != 1 {
-		t.Fatalf("results=%d, want 1 (no overflow)", len(c.results))
-	}
-}
-
 func TestProbeOneBlockedCountry(t *testing.T) {
 	f := &fakeDeps{probeResults: map[string]probe.Result{
 		"127.0.0.1:24001": {Status: 451, Class: probe.ClassBlockedCountry},
 	}}
-	c := newController(f, params{n: 1, jobs: 1, limit: 1, probeURL: "http://x"}, context.Background())
+	c := newController(f, params{n: 1, jobs: 1, probeURL: "http://x"}, context.Background())
 	c.probeOne("blocked")
-	if len(c.results) != 0 {
-		t.Fatalf("blocked node accepted: %v", c.results)
+	if c.okCount != 0 {
+		t.Fatalf("blocked node counted as valid: %d", c.okCount)
 	}
 	if len(c.outcomeRecords) != 1 || c.outcomeRecords[0].reason != "blocked_country" {
 		t.Fatalf("outcomes=%v", c.outcomeRecords)

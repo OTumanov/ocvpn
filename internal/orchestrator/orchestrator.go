@@ -43,7 +43,6 @@ type Deps interface {
 type params struct {
 	n        int
 	jobs     int
-	limit    int
 	probeURL string
 }
 
@@ -63,8 +62,10 @@ type Outcome struct {
 	Latency time.Duration
 }
 
-// RunDetailed выполняет одну (или две при 0 валидных) волну проб и возвращает
-// результаты для каждого кандидата в порядке принятия.
+// RunDetailed выполняет один проход по ВСЕМ кандидатам и возвращает результаты
+// в порядке завершения проб. Пропуск возможен только по аварийному тормозу
+// (n*4 валидных) или по отмене контекста: пропущенные кандидаты outcomes не
+// получают (их помечает skipped вызывающая сторона).
 func RunDetailed(ctx context.Context, cfg Config, deps Deps) ([]Outcome, error) {
 	if cfg.N <= 0 {
 		return nil, errors.New("n must be > 0")
@@ -76,46 +77,30 @@ func RunDetailed(ctx context.Context, cfg Config, deps Deps) ([]Outcome, error) 
 		return nil, errors.New("no candidates")
 	}
 
-	limit := cfg.N * 2
-	if limit < 10 {
-		limit = 10
-	}
-	if limit > len(cfg.URIs) {
-		limit = len(cfg.URIs)
-	}
-
-	p := params{n: cfg.N, jobs: cfg.Jobs, limit: limit, probeURL: cfg.ProbeURL}
+	p := params{n: cfg.N, jobs: cfg.Jobs, probeURL: cfg.ProbeURL}
 
 	c := newController(deps, p, ctx)
 	defer c.stopAll()
-	c.runWave(cfg.URIs[:limit])
+	c.runWave(cfg.URIs)
 
-	if len(c.results) >= cfg.N {
-		outcomes := c.outcomes()
+	outcomes := c.outcomes()
+	valid := 0
+	for _, o := range outcomes {
+		if o.Class == probe.ClassOK {
+			valid++
+		}
+	}
+	switch {
+	case valid >= cfg.N:
 		return outcomes, nil
-	}
-	if len(c.results) > 0 {
-		outcomes := c.outcomes()
+	case valid > 0:
 		return outcomes, ErrPartial
+	default:
+		return outcomes, ErrNoValid
 	}
-
-	// 0 валидных — одна повторная волна по остатку.
-	c2 := newController(deps, p, ctx)
-	defer c2.stopAll()
-	c2.runWave(cfg.URIs[limit:])
-
-	if len(c2.results) >= cfg.N {
-		outcomes := c2.outcomes()
-		return outcomes, nil
-	}
-	if len(c2.results) > 0 {
-		outcomes := c2.outcomes()
-		return outcomes, ErrPartial
-	}
-	return append(c.outcomes(), c2.outcomes()...), ErrNoValid
 }
 
-// Run выполняет одну (или две при 0 валидных) волну проб и возвращает URI
+// Run выполняет один проход по всем кандидатам и возвращает URI
 // только валидных нод (ClassOK), ограниченных N. При 0 валидных — возвращает
 // nil и ошибку; при 1..n−1 — срез и ErrPartial.
 func Run(ctx context.Context, cfg Config, deps Deps) ([]string, error) {
@@ -150,11 +135,9 @@ type controller struct {
 	probeURL       string
 	ctx            context.Context
 	cancel         context.CancelFunc
-	done           chan struct{}
 	mu             sync.Mutex
-	results        []string        // URI валидных нод в порядке принятия
+	okCount        int             // сколько валидных (ClassOK) уже записано
 	outcomeRecords []outcomeRecord // результаты всех проб
-	stops          []func()        // stop-функции запущенных xray, для гарантированной уборки
 }
 
 func newController(deps Deps, p params, parent context.Context) *controller {
@@ -166,8 +149,6 @@ func newController(deps Deps, p params, parent context.Context) *controller {
 		probeURL:       p.probeURL,
 		ctx:            ctx,
 		cancel:         cancel,
-		done:           make(chan struct{}),
-		results:        make([]string, 0, p.n),
 		outcomeRecords: make([]outcomeRecord, 0, p.n),
 	}
 }
@@ -177,6 +158,11 @@ func (c *controller) runWave(batch []string) {
 	sem := make(chan struct{}, c.jobs)
 
 	for _, uri := range batch {
+		if c.ctx.Err() != nil {
+			// Тормоз или отмена: остаток кандидатов не запускаем,
+			// они останутся без outcome и будут помечены skipped.
+			break
+		}
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(u string) {
@@ -186,92 +172,78 @@ func (c *controller) runWave(batch []string) {
 		}(uri)
 	}
 	wg.Wait()
-	close(c.done)
 }
 
-// probeOne пробует одного кандидата. При успехе (ClassOK) добавляет URI в
-// результат; как только набрано n — отменяет контекст и вызывает stop() у
-// всех запущенных xray.
+// record записывает outcome и возвращает текущее число валидных (ClassOK).
+func (c *controller) record(uri string, class probe.Class, reason string, latency time.Duration) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: class, reason: reason, latency: latency})
+	if class == probe.ClassOK {
+		c.okCount++
+	}
+	return c.okCount
+}
+
+// probeOne пробует одного кандидата. xray этой пробы останавливается сразу
+// после Probe (defer), не ждёт общего конца прогона; stopAll остаётся только
+// для отмены. Когда валидных набирается n*4, контекст отменяется: оставшиеся
+// кандидаты пропускаются, уже записанные outcomes сохраняются.
 func (c *controller) probeOne(uri string) {
-	select {
-	case <-c.ctx.Done():
+	if c.ctx.Err() != nil {
 		return
-	default:
 	}
 
 	socksPort, err := c.deps.Allocate()
 	if err != nil {
-		c.mu.Lock()
-		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "allocate_error"})
-		c.mu.Unlock()
+		c.record(uri, probe.ClassDead, "allocate_error", 0)
 		return
 	}
 
 	configJSON, err := c.deps.Convert(c.ctx, uri)
 	if err != nil {
 		// convert_error — пропуск с причиной, не падение.
-		c.mu.Lock()
-		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "convert_error"})
-		c.mu.Unlock()
+		c.record(uri, probe.ClassDead, "convert_error", 0)
 		return
 	}
 
 	configPath, err := writeTempConfig(configJSON, socksPort)
 	if err != nil {
-		c.mu.Lock()
-		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "convert_error"})
-		c.mu.Unlock()
+		c.record(uri, probe.ClassDead, "convert_error", 0)
 		return
 	}
 
 	socksPort, stop, err := c.deps.Start(c.ctx, configPath)
 	if err != nil {
-		c.mu.Lock()
-		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "start_error"})
-		c.mu.Unlock()
+		c.record(uri, probe.ClassDead, "start_error", 0)
 		return
 	}
-	// Если между Start и регистрацией stop уже отменили контекст —
-	// остановим только что запущенный xray и выйдем.
-	select {
-	case <-c.ctx.Done():
-		stop()
-		return
-	default:
-	}
-	c.mu.Lock()
-	c.stops = append(c.stops, stop)
-	c.mu.Unlock()
+	// xray этой пробы живёт не дольше самой пробы.
+	defer stop()
 
 	socksAddr := "127.0.0.1:" + strconv.Itoa(socksPort)
 
 	res, err := c.deps.Probe(c.ctx, socksAddr, c.probeURL)
+	if c.ctx.Err() != nil {
+		// Проба прервана тормозом/отменой — результат недостоверен,
+		// outcome не записываем (кандидат будет помечен skipped).
+		return
+	}
 	if err != nil {
-		c.mu.Lock()
-		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "dead"})
-		c.mu.Unlock()
+		c.record(uri, probe.ClassDead, "dead", 0)
 		return
 	}
 
-	c.mu.Lock()
-	shouldStop := false
 	switch res.Class {
 	case probe.ClassOK:
-		if len(c.results) < c.n {
-			c.results = append(c.results, uri)
-			if len(c.results) >= c.n {
-				shouldStop = true
-			}
+		if c.record(uri, res.Class, "ok", res.Latency) >= c.n*4 {
+			// Аварийный тормоз: n*4 валидных — отменяем остаток.
+			c.stopAll()
 		}
-		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: res.Class, reason: "ok", latency: res.Latency})
 	case probe.ClassBlockedCountry:
-		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassBlockedCountry, reason: "blocked_country", latency: res.Latency})
+		c.record(uri, res.Class, "blocked_country", res.Latency)
 	default:
-		c.outcomeRecords = append(c.outcomeRecords, outcomeRecord{uri: uri, class: probe.ClassDead, reason: "dead", latency: res.Latency})
-	}
-	c.mu.Unlock()
-	if shouldStop {
-		c.stopAll()
+		c.record(uri, probe.ClassDead, "dead", res.Latency)
 	}
 }
 
@@ -286,15 +258,10 @@ func (c *controller) outcomes() []Outcome {
 	return outcomes
 }
 
-// stopAll отменяет контекст и вызывает stop() у всех запущенных xray.
+// stopAll отменяет контекст: ещё не запущенные кандидаты пропускаются,
+// идущие пробы прерываются, их xray останавливаются своими defer'ами.
 func (c *controller) stopAll() {
 	c.cancel()
-	c.mu.Lock()
-	stops := c.stops
-	c.mu.Unlock()
-	for _, stop := range stops {
-		stop()
-	}
 }
 
 func writeTempConfig(configJSON []byte, socksPort int) (string, error) {
