@@ -419,3 +419,20 @@ func freePort(t *testing.T) int {
 	ln.Close()
 	return port
 }
+
+func TestReadTail(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "x.log")
+	if got := readTail(p, 10); got != "" {
+		t.Fatalf("missing file: %q", got)
+	}
+	if err := os.WriteFile(p, []byte("abcdef"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := readTail(p, 3); got != "def" {
+		t.Fatalf("tail=%q, want def", got)
+	}
+	if got := readTail(p, 100); got != "abcdef" {
+		t.Fatalf("tail=%q, want full", got)
+	}
+}

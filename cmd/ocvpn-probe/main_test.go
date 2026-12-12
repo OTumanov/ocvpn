@@ -24,8 +24,9 @@ func testOutbound(tag string) convert.Outbound {
 		"tag":      tag,
 		"protocol": "vless",
 		"settings": map[string]interface{}{
-			"address": "1.2.3.4",
+			"address": "198.51.100.10",
 			"port":    443,
+			"id":      "11111111-2222-3333-4444-555555555555",
 		},
 	})
 	return convert.Outbound{Raw: raw}
@@ -1027,5 +1028,15 @@ func TestRunSetsXrayBin(t *testing.T) {
 	}
 	if xray.Bin != "/tmp/custom-xray" {
 		t.Fatalf("xray.Bin=%q, want /tmp/custom-xray", xray.Bin)
+	}
+}
+
+func TestFilterUsableOutboundsDropsFixtures(t *testing.T) {
+	good := testOutbound("good")
+	bad := convert.Outbound{Raw: []byte(`{"protocol":"vless","settings":{"address":"1.2.3.4","port":443}}`)}
+	broken := convert.Outbound{Raw: []byte(`{`)}
+	got := filterUsableOutbounds([]convert.Outbound{good, bad, broken})
+	if len(got) != 1 {
+		t.Fatalf("kept %d, want 1", len(got))
 	}
 }

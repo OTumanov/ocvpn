@@ -30,6 +30,15 @@ var exit = os.Exit
 
 const cacheVersion = "1"
 
+// probeDebug включает подробный лог (OCVPN_PROBE_DEBUG=1 или --debug).
+var probeDebug = os.Getenv("OCVPN_PROBE_DEBUG") != ""
+
+func debugf(format string, args ...any) {
+	if probeDebug {
+		fmt.Fprintf(os.Stderr, "probe %s: "+format+"\n", append([]any{time.Now().Format("15:04:05.000")}, args...)...)
+	}
+}
+
 // Инжектируемые зависимости (package-vars для тестов).
 var (
 	configParse     = config.Parse
@@ -96,6 +105,8 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "ocvpn-probe: --subs %s: %v\n", cfg.SubsPath, err)
 		return 2
 	}
+	debugf("subs=%s candidates=%d n=%d jobs=%d timeout=%s startup=%s script=%s xray=%s",
+		cfg.SubsPath, len(uris), cfg.N, cfg.Jobs, cfg.Timeout, cfg.Startup, cfg.Script, cfg.XrayPath)
 	if len(uris) == 0 {
 		fmt.Fprintf(os.Stderr, "ocvpn-probe: нет кандидатов в %s\n", cfg.SubsPath)
 		return 2
@@ -104,6 +115,10 @@ func run(args []string) int {
 	// Тёплый старт: кэш свежий и содержит ≥ n валидных outbound'ов.
 	if cfg.Validate && cfg.CachePath != "" {
 		outs, err := cacheReadFresh(cfg.CachePath, cacheVersion, time.Duration(cfg.CacheTTL)*time.Second)
+		if err == nil {
+			outs = filterUsableOutbounds(outs)
+		}
+		debugf("warm cache=%s entries=%d err=%v", cfg.CachePath, len(outs), err)
 		if err == nil && len(outs) >= cfg.N {
 			if err := outputWrite(cfg.OutPath, outs, cfg.Prefix); err != nil {
 				fmt.Fprintf(os.Stderr, "ocvpn-probe: write nodes.json: %v\n", err)
@@ -239,6 +254,8 @@ type mainDeps struct {
 }
 
 func (d *mainDeps) Convert(ctx context.Context, uri string) ([]byte, error) {
+	t0 := time.Now()
+	defer func() { debugf("convert %s %s", uri[:min(len(uri), 60)], time.Since(t0)) }()
 	// Зависший конвертер (bash) не должен вешать весь прогон.
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
@@ -253,6 +270,8 @@ func (d *mainDeps) Convert(ctx context.Context, uri string) ([]byte, error) {
 }
 
 func (d *mainDeps) Start(ctx context.Context, configPath string) (int, func(), error) {
+	t0 := time.Now()
+	defer func() { debugf("start xray %s", time.Since(t0)) }()
 	p, err := depStart(ctx, configPath, d.startup)
 	if err != nil {
 		return 0, nil, err
@@ -261,6 +280,8 @@ func (d *mainDeps) Start(ctx context.Context, configPath string) (int, func(), e
 }
 
 func (d *mainDeps) Probe(ctx context.Context, socksAddr, url string) (probe.Result, error) {
+	t0 := time.Now()
+	defer func() { debugf("probe %s %s", socksAddr, time.Since(t0)) }()
 	// Один probe не должен висеть дольше --timeout (connect+read).
 	if _, ok := ctx.Deadline(); !ok && d.timeout > 0 {
 		var cancel context.CancelFunc
@@ -271,7 +292,9 @@ func (d *mainDeps) Probe(ctx context.Context, socksAddr, url string) (probe.Resu
 }
 
 func (d *mainDeps) Allocate() (int, error) {
-	return d.alloc.Next()
+	p, err := d.alloc.Next()
+	debugf("alloc port=%d err=%v", p, err)
+	return p, err
 }
 
 // extractHostPort извлекает address и port из JSON outbound'а.
@@ -367,4 +390,31 @@ func parseURIHostPort(uri string) (string, int, error) {
 		return "", 0, err
 	}
 	return host, port, nil
+}
+
+// filterUsableOutbounds отбрасывает записи кэша, из которых нельзя собрать
+// рабочий конфиг (тестовые фикстуры, пустой UUID, нет адреса/порта).
+func filterUsableOutbounds(in []convert.Outbound) []convert.Outbound {
+	out := make([]convert.Outbound, 0, len(in))
+	for _, o := range in {
+		var doc struct {
+			Protocol string `json:"protocol"`
+			Settings struct {
+				ID      string `json:"id"`
+				Address string `json:"address"`
+				Port    int    `json:"port"`
+			} `json:"settings"`
+		}
+		if err := json.Unmarshal(o.Raw, &doc); err != nil {
+			continue
+		}
+		if doc.Settings.Address == "" || doc.Settings.Port <= 0 || doc.Settings.Port > 65535 {
+			continue
+		}
+		if (doc.Protocol == "vless" || doc.Protocol == "vmess") && doc.Settings.ID == "" {
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
 }

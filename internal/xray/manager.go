@@ -67,6 +67,13 @@ func Start(ctx context.Context, configPath string, startup time.Duration) (*Proc
 	cmd := exec.CommandContext(ctx, Bin, "-c", configPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
+	xlog := filepath.Join(tmpDir, "xray.log")
+	if f, ferr := os.Create(xlog); ferr == nil {
+		cmd.Stdout = f
+		cmd.Stderr = f
+		defer f.Close()
+	}
+
 	if err := cmd.Start(); err != nil {
 		os.RemoveAll(tmpDir)
 		return nil, fmt.Errorf("start xray: %w", err)
@@ -76,7 +83,7 @@ func Start(ctx context.Context, configPath string, startup time.Duration) (*Proc
 
 	if err := waitReady(ctx, addr, startup); err != nil {
 		p.stop(ctx.Err())
-		return nil, err
+		return nil, fmt.Errorf("start xray: %w (log %s): %s", err, xlog, readTail(xlog, 800))
 	}
 	return p, nil
 }
@@ -261,4 +268,16 @@ func waitReady(ctx context.Context, addr string, startup time.Duration) error {
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
+}
+
+// readTail возвращает последние n байт файла (для сообщения об ошибке xray).
+func readTail(path string, n int) string {
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) == 0 {
+		return ""
+	}
+	if len(b) > n {
+		b = b[len(b)-n:]
+	}
+	return string(b)
 }

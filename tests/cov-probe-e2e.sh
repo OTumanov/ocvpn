@@ -59,6 +59,7 @@ run_probe() {
     local subs="$1" out="$2" n="$3"; shift 3
     export PATH="$HERE:$PATH"
     SOCKS_PORT="$SOCKS_PORT" HTTP_PORT="$HTTP_PORT" REDIRECT_PORT="$REDIRECT_PORT" \
+        OCVPN_STATE_DIR="$WORK/state" \
         "$PROBE_BIN" --subs "$subs" --out "$out" --n "$n" --prefix "node-" \
         --script "$OCVPN_SH" --probe-url "$PROBE_URL" --timeout 5s --startup 2s \
         "$@" 2>/dev/null
